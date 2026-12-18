@@ -1,77 +1,44 @@
-# Glimvo 0.6.1
+**English** | [العربية](README.ar.md)
 
-## Download for Windows 10 and 11 x64
+# Glimvo 0.7.0
 
-- **[Installer (recommended)](https://github.com/uqruu8/Glimvo/releases/download/v0.6.1/Glimvo-0.6.1-setup-x64.exe)** installs for your user account and adds Glimvo to the Start menu. Desktop and startup shortcuts are optional.
-- **[Portable EXE](https://github.com/uqruu8/Glimvo/releases/download/v0.6.1/Glimvo-0.6.1-portable-x64.exe)** runs directly from a writable folder. No extraction or supporting files are needed. Glimvo creates `glimvo.ini` beside the EXE when you first apply settings or switch languages.
+Glimvo is a small, offline screen capture and recording app for Windows 10 and 11 x64. It lives in the system tray so you can grab a screenshot, mark it up and paste it without opening a separate editor. The app is written entirely in Rust and uses native Windows APIs. No account, uploads or telemetry.
 
-Exit Glimvo before upgrading. Keep your existing `glimvo.ini` alongside the new executable to retain preferences. Both downloads are unsigned. Compare `Get-FileHash` output with [SHA256SUMS.txt](https://github.com/uqruu8/Glimvo/releases/download/v0.6.1/SHA256SUMS.txt).
+## Download
 
-Left-click the violet G in the notification area to select a region. Right-click for all commands and Settings.
+**[Install Glimvo](https://github.com/uqruu8/Glimvo/releases/download/v0.7.0/Glimvo-0.7.0-setup-x64.exe)** (recommended) · **[Run the portable EXE](https://github.com/uqruu8/Glimvo/releases/download/v0.7.0/Glimvo-0.7.0-portable-x64.exe)**
 
-## Settings
+The installer adds a Start menu shortcut for your account. Desktop and startup shortcuts are optional. The portable version runs from one file in a writable folder. It creates `glimvo.ini` beside the EXE when you first apply settings or change language.
 
-Use **General** for language, folder and filename. **Capture** controls editing, copying, saving and preview. **Shortcuts** records key combinations. **Appearance** previews the settings theme and accent color. **About** shows the version and license. Ctrl+Tab cycles through pages. Arabic mirrors the layout and keeps paths and shortcut names left to right.
+Exit Glimvo before upgrading. Both downloads are unsigned. Check your file against [SHA256SUMS.txt](https://github.com/uqruu8/Glimvo/releases/download/v0.7.0/SHA256SUMS.txt).
 
-## Shortcuts
+**Measured on Windows 10** · 687 KiB portable EXE · 8.77 MiB idle working set after launch · 0 ms CPU over five seconds · no idle timers. Memory use varies with the display and open tools.
 
-| Default | Action |
+## Quick start
+
+Left-click the violet G in the tray to select a region. Right-click for Settings and other tools. By default, Glimvo copies the image for `Ctrl+V` and saves a PNG in `Pictures\Glimvo`. It requests exclusion from Windows clipboard history and cloud sync.
+
+| Default shortcut | Action |
 | --- | --- |
-| PrtScr | Drag to capture a region |
-| Shift+PrtScr | Capture all monitors |
-| Ctrl+PrtScr | Hover to highlight a window, click to capture |
-| Ctrl+Shift+R | Choose an AVI target or stop recording |
-| Ctrl+Shift+G | Choose a GIF target or stop recording |
-| Enter | Confirm the highlighted window for capture or recording |
-| Space | Reuse the last drawn region in a region, edit or recording selector |
-| Esc or right-click | Cancel selection |
+| `PrtScr` | Drag to capture a region |
+| `Shift+PrtScr` | Capture all monitors |
+| `Ctrl+PrtScr` | Click a window to capture it |
+| `Ctrl+Shift+R` | Start or stop an AVI recording |
+| `Ctrl+Shift+G` | Start or stop a GIF recording |
 
-The overlay freezes the desktop. It captures visible pixels inside the selected window's frame, including any overlap from other windows. The frame is clipped to the virtual desktop. Protected video and hardware overlays may appear black.
+For a recording, click a window to follow it or drag to record a fixed region. Recordings are silent. Press `Esc` or right-click to cancel a selection. A `!` means another app owns that shortcut. Change it in **Settings → Shortcuts** or use the tray menu.
 
-Use arrows for one-pixel adjustments, Shift+arrows for ten. Dragging shows dimensions, coordinates and pixel color. **Repeat region** in the tray captures the previous rectangle again. Press Space before dragging to reuse the last rectangle from a capture or recording. It lasts until exit.
+## Capture and edit
 
-A shortcut marked **!** is already in use. The tray command remains available. Click its shortcut in Settings, press a new combination and choose **Apply**. Esc cancels recording a shortcut. Use PrtScr, a function key, or a letter or digit with Ctrl, Alt or Win. **Reset shortcuts** restores the defaults.
+- Turn on **Edit first** to review an image before copying or saving. Draw arrows, boxes, ellipses and pen strokes, add text, highlight or crop. **Redact** overwrites pixels and clears undo history.
+- Pin a capture above other windows. For a long page, choose **Scrolling capture**, scroll part of a page and press the region shortcut to append each view. Click the tray icon to finish.
+- Window capture and recording ask the selected window to draw its own image, even when covered. If that fails or returns a blank frame, the visible screen area is used and may include other windows. Check sensitive captures before sharing.
+- In **Appearance**, choose dark, light or system mode and one of six accents. If the window is short, use the wheel or Page Up/Down to scroll the card.
 
-## Output
+![Glimvo Appearance settings in dark mode with six accents](docs/screenshots/settings-en.png)
 
-**Browse** selects a folder. **Open** creates it if needed and opens Explorer. The default is `%USERPROFILE%\Pictures\Glimvo`. Click a filename token to insert it at the caret. The preview uses the local clock and an example region. Duplicate names get numbered suffixes. Use a full drive-letter path. UNC paths, device names, relative components, alternate streams and invalid Windows filename characters are rejected.
+## Project
 
-Choose copy, PNG save or both. **Edit first** delays export until **Done**. **Preview** shows a short-lived thumbnail with copy, edit, pin and folder actions. Hover to pause, right-click to dismiss. Edit from the preview creates a new export. Use Edit first when the original must stay off disk and out of the clipboard.
+[Contributing and building](CONTRIBUTING.md) · [Add a language](i18n/README.md) · [Security](SECURITY.md) · [MIT license](LICENSE) · [Release notes](CHANGELOG.md) · [Limits](ROADMAP.md)
 
-Language changes apply immediately and persist in `glimvo.ini` beside the executable. Other preferences use **Apply**. The application has no network worker or telemetry. Glimvo requests exclusion from Windows clipboard history and cloud sync. Current clipboard readers and folder synchronization can still copy content. See [capture privacy](SECURITY.md).
-
-## Editing
-
-Drag to draw, crop, pixelate, highlight or redact. **Redact** replaces covered pixels with black and clears undo and redo history. Use **Edit first** for sensitive captures. Existing copies and pins are unaffected. For labels, choose Text, type and click on the image. Ctrl+Z and Ctrl+Y undo and redo. Ctrl+S finishes. Esc during a drag cancels that gesture. A failed export reopens the editor. Drag a pin to move it and right-click to close.
-
-## Scrolling and recording
-
-Choose **Scrolling capture**, exclude fixed headers and scrollbars, scroll half a page and press the region shortcut to append. Click the tray icon to finish. The algorithm requires at least 20% overlap and 24 matching rows. Review joins before saving.
-
-For AVI or GIF, click a window or press Enter to follow it, or drag to record a fixed region. The output size stays fixed. When the shape changes, black bars preserve the aspect ratio. Recording uses visible pixels, including overlapping windows. Closing, hiding, minimizing or moving the target fully off-screen ends the recording and finalizes captured frames. Recordings always save to disk. Click the stop icon or repeat a recording shortcut. Exit waits for outstanding writes. See [limits and roadmap](ROADMAP.md), [translations](i18n/README.md) and [brand assets](BRAND.md).
-
-[Release notes](CHANGELOG.md) · [Versioning](VERSIONING.md) · [Contributing](CONTRIBUTING.md) · [Maintaining](MAINTAINING.md) · [MIT license](LICENSE)
-
-## Contributor map
-
-- `main.rs` routes Win32 events and background completions. The UI thread sleeps between messages.
-- `screen.rs` owns native bitmaps and clipboard transfers. `selector.rs` handles region feedback, and `scroll.rs` joins matching document rows.
-- `model.rs` holds configuration, geometry and PNG output. `record.rs` streams MJPEG or GIF.
-- `ui.rs`, `theme.rs`, `editor.rs` and `pin.rs` implement controls and tools. `i18n.rs` reads static tables generated by `build.rs`.
-
-## Build and verify
-
-Use a current stable Rust MSVC toolchain with Windows SDK (including rc.exe) and MSVC build tools. If the SDK is installed in a custom location, set `RC` to the absolute path of its `rc.exe`. The project uses Rust 2024 and Win32 bindings. The release build is in `target\release\glimvo.exe`.
-
-```powershell
-$env:CARGO_HOME = "$PWD\.cargo-local"
-$env:CARGO_BUILD_JOBS = '2'
-cargo fmt --all -- --check
-cargo clippy --all-targets
-cargo test
-cargo build --release
-$env:GLIMVO_SMOKE_EXE = "$PWD\target\release\glimvo.exe"
-cargo test -- --ignored --nocapture --test-threads=1
-```
-
-Set `$env:GLIMVO_PROFILE='1'` to include three brief selector sessions (region, AVI, GIF) with simulated pointer motion and automatic cancellation. Exit any existing Glimvo instance before the optional tests. They exercise a temporary blank tracking window, sample the desktop in memory without saving it, generate synthetic video fixtures under `tmp` and launch a temporary tray process to measure CPU, memory and GDI and USER objects. See [ROADMAP.md](ROADMAP.md) for limits and validation scope.
+The [experimental Linux X11 prototype](experimental/linux/README.md) is separate from the Windows app. It has only been tested on a virtual display.
