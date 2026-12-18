@@ -1,6 +1,6 @@
 [package]
 name = "glimvo"
-version = "0.6.1"
+version = "0.7.0"
 edition = "2024"
 license = "MIT"
 authors = ["uqruu8"]
@@ -16,6 +16,7 @@ windows-sys = { version = "0.61", features = [
     "Win32_Graphics_Dwm",
     "Win32_Graphics_Gdi",
     "Win32_Storage_FileSystem",
+    "Win32_Storage_Xps",
     "Win32_System_Com",
     "Win32_System_DataExchange",
     "Win32_System_LibraryLoader",

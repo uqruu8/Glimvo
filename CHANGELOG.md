@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## 0.7.0 — 2026-12-18
+
+- Window screenshots and AVI/GIF recordings now request the selected window's own image, even behind other windows. If Windows returns an empty image, Glimvo uses the visible desktop area.
+- Settings has smoother card edges, switches and selection rings. Choose from six accents, including warm amber and deep crimson, in dark or light mode.
+- Resize Settings vertically. The card scrolls with the mouse wheel, Page Up/Down or the scrollbar while navigation and actions stay in place.
+
 ## 0.6.1 — 2026-12-18
 
 - Choose a per-user Windows installer or a single portable executable. Both support English and Arabic.

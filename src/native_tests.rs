@@ -1,6 +1,146 @@
 use super::*;
 
 #[test]
+#[ignore = "briefly overlaps two test windows on an interactive desktop"]
+fn covered_window_surface() {
+    use windows_sys::Win32::{
+        Graphics::Dwm::DwmFlush,
+        System::{
+            SystemServices::{SS_BITMAP, SS_BLACKRECT},
+            Threading::*,
+        },
+    };
+    struct Popup(HWND);
+    impl Drop for Popup {
+        fn drop(&mut self) {
+            unsafe {
+                DestroyWindow(self.0);
+            }
+        }
+    }
+    unsafe {
+        SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+        let popup = |name: &str, left, style| {
+            let hwnd = CreateWindowExW(
+                WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TOPMOST,
+                windows_sys::w!("STATIC"),
+                wide(name).as_ptr(),
+                WS_POPUP | style,
+                left,
+                84,
+                160,
+                96,
+                null_mut(),
+                null_mut(),
+                GetModuleHandleW(null_mut()),
+                null_mut(),
+            );
+            assert!(!hwnd.is_null());
+            SetWindowPos(
+                hwnd,
+                HWND_TOPMOST,
+                0,
+                0,
+                0,
+                0,
+                SWP_SHOWWINDOW | SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE,
+            );
+            UpdateWindow(hwnd);
+            DwmFlush();
+            Popup(hwnd)
+        };
+        let name = format!("Glimvo covered {}", std::process::id());
+        let target = popup(&name, 80, SS_BITMAP);
+        let pattern: Vec<_> = (0..96u8)
+            .flat_map(|y| (0..160u8).map(move |x| [x, y, x ^ y, 0]))
+            .collect();
+        let bitmap = CreateBitmap(160, 96, 1, 32, pattern.as_ptr().cast());
+        assert!(!bitmap.is_null());
+        SendMessageW(target.0, STM_SETIMAGE, IMAGE_BITMAP as _, bitmap as _);
+        UpdateWindow(target.0);
+        DwmFlush();
+        let window = screen::targets(screen::desktop())
+            .into_iter()
+            .find(|t| t.title == name)
+            .unwrap()
+            .window;
+        let area = window.bounds(screen::desktop()).unwrap();
+        let clean = screen::Surface::new(area.w, area.h).unwrap();
+        let dc = GetDC(target.0);
+        assert_ne!(BitBlt(clean.dc, 0, 0, area.w, area.h, dc, 0, 0, SRCCOPY), 0);
+        ReleaseDC(target.0, dc);
+        GdiFlush();
+        assert_ne!(clean.bytes()[..3], clean.bytes()[400..403]);
+        let cover_name = format!("Glimvo cover {}", std::process::id());
+        let _cover = popup(&cover_name, 160, SS_BLACKRECT);
+        let items: Vec<_> = screen::targets(screen::desktop())
+            .into_iter()
+            .filter(|item| item.title == name || item.title == cover_name)
+            .collect();
+        assert_eq!(items.len(), 2);
+        assert_eq!(items[0].title, cover_name);
+        let overlap = items[0].area.clip(items[1].area).unwrap();
+        let covered = overlap.w * overlap.h;
+        assert_eq!(covered, 80 * 96);
+        let visible = screen::grab(area).unwrap();
+        let differences = |data: &[u8]| {
+            assert_eq!(data.len(), clean.bytes().len());
+            clean
+                .bytes()
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .zip(data.as_chunks::<4>().0)
+                .filter(|(a, b)| a[..3] != b[..3])
+                .count()
+        };
+        assert!(differences(&visible.data) >= covered as usize);
+        let storage = visible.data.as_ptr();
+        let worker = std::thread::spawn(move || window.snapshot(visible));
+        let start = std::time::Instant::now();
+        let mut message = MSG::default();
+        while !worker.is_finished() {
+            assert!(start.elapsed().as_secs() < 5);
+            PeekMessageW(&mut message, null_mut(), 0, 0, PM_NOREMOVE);
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+        let image = worker.join().unwrap();
+        assert_eq!(image.data.as_ptr(), storage);
+        assert_eq!(differences(&image.data), 0);
+        let handles = || GetGuiResources(GetCurrentProcess(), GR_GDIOBJECTS);
+        let before = handles();
+        {
+            let mut capture = screen::WindowCapture::default();
+            let mut frame = screen::Surface::new(area.w, area.h).unwrap();
+            for _ in 0..16 {
+                assert_eq!(capture.grab(window, &mut frame).unwrap(), area);
+                assert_eq!(differences(frame.bytes()), 0);
+            }
+        }
+        assert_eq!(before, handles());
+        assert_ne!(IsWindowVisible(target.0), 0);
+        let black = vec![0u8; image.data.len()];
+        let bytes = SetBitmapBits(bitmap, black.len() as _, black.as_ptr().cast());
+        assert_eq!(bytes as usize, black.len());
+        InvalidateRect(target.0, null_mut(), 0);
+        UpdateWindow(target.0);
+        DwmFlush();
+        let mut marker = image;
+        marker.data[0] ^= 255;
+        let fallback = window.snapshot(marker);
+        assert_eq!(differences(&fallback.data), 1);
+        let old = SendMessageW(target.0, STM_SETIMAGE, IMAGE_BITMAP as _, 0) as HBITMAP;
+        if !old.is_null() && old != bitmap {
+            DeleteObject(old);
+        }
+        DeleteObject(bitmap);
+        println!(
+            "{covered} covered pixels restored, 16 clean recording frames, blank fallback OK, {before} GDI objects before and after"
+        );
+    }
+}
+
+#[test]
 #[ignore = "samples desktop pixels in memory only"]
 fn live_desktop_surface() {
     unsafe {
@@ -155,6 +295,85 @@ unsafe fn preview_pages(p: &settings::Settings, code: &str) {
     preview(p, &format!("ui-{code}-Light"));
     p.appearance(settings::RESET_LOOK);
     p.switch(Page::General);
+    verify_scrolling(p, code);
+}
+
+unsafe fn verify_scrolling(p: &settings::Settings, code: &str) {
+    let rect = |h| {
+        let mut r = RECT::default();
+        GetWindowRect(h, &mut r);
+        r
+    };
+    let height = |r: RECT| r.bottom - r.top;
+    let resize = |h| {
+        SetWindowPos(
+            p.hwnd,
+            null_mut(),
+            0,
+            0,
+            rect(p.hwnd).right - rect(p.hwnd).left,
+            h,
+            SWP_NOMOVE | SWP_NOACTIVATE | SWP_NOZORDER,
+        );
+    };
+    let full = height(rect(p.hwnd));
+    resize(full - p.scale);
+    preview(p, &format!("ui-{code}-Short"));
+    let body = GetParent(p.item(11));
+    let clip = GetParent(body);
+    let cut = rect(body).bottom - rect(clip).bottom;
+    assert!(cut > 0);
+    let top = rect(p.item(11)).top;
+    let button = rect(p.item(ui::APPLY)).top;
+    let tab = rect(p.item(settings::NAV)).top;
+    let wheel = |delta: i16| {
+        SendMessageW(p.hwnd, WM_MOUSEWHEEL, (delta as u16 as usize) << 16, 0);
+    };
+    let mut msg = MSG::default();
+    let timer = |msg: &mut MSG| PeekMessageW(msg, p.hwnd, WM_TIMER, WM_TIMER, PM_REMOVE) != 0;
+    wheel(-360);
+    let start = std::time::Instant::now();
+    let mut steps = 0;
+    while rect(p.item(11)).top > top - cut {
+        assert!(start.elapsed().as_secs() < 3, "scroll stalled");
+        if timer(&mut msg) {
+            DispatchMessageW(&msg);
+            steps += 1;
+        } else {
+            std::thread::sleep(std::time::Duration::from_millis(4));
+        }
+    }
+    assert!(steps > 1);
+    assert_eq!(rect(p.item(11)).top, top - cut);
+    assert_eq!(rect(p.item(ui::APPLY)).top, button);
+    assert_eq!(rect(p.item(settings::NAV)).top, tab);
+    std::thread::sleep(std::time::Duration::from_millis(45));
+    assert!(!timer(&mut msg));
+    preview(p, &format!("ui-{code}-Scrolled"));
+    let x = if i18n::rtl() { 14 } else { ui::SETTINGS_W - 14 } * p.scale / 96;
+    let mut point = POINT {
+        x: 0,
+        y: rect(clip).bottom - 5,
+    };
+    ScreenToClient(p.hwnd, &mut point);
+    SendMessageW(p.hwnd, WM_LBUTTONDOWN, 0, ((point.y << 16) | x) as _);
+    SendMessageW(p.hwnd, WM_MOUSEMOVE, 0, x as _);
+    SendMessageW(p.hwnd, WM_LBUTTONUP, 0, x as _);
+    assert_eq!(rect(p.item(11)).top, top);
+    let page = MSG {
+        hwnd: p.hwnd,
+        message: WM_KEYDOWN,
+        wParam: VK_NEXT as _,
+        ..Default::default()
+    };
+    assert!(p.navigate(&page));
+    p.switch(settings::Page::Appearance);
+    wheel(-120);
+    std::thread::sleep(std::time::Duration::from_millis(45));
+    assert!(!timer(&mut msg));
+    p.switch(settings::Page::General);
+    resize(full);
+    assert_eq!(height(rect(p.hwnd)), full);
 }
 #[test]
 fn native_controls_and_dib() {
@@ -168,7 +387,7 @@ fn native_controls_and_dib() {
         for dpi in [96, 144, 120, 96] {
             panel.rescale(dpi).unwrap();
             let mut r = RECT::default();
-            GetWindowRect(GetDlgItem(panel.hwnd, 11), &mut r);
+            GetWindowRect(panel.item(11), &mut r);
             assert_eq!(r.right - r.left, ui::scaled([258, 228, 470, 21], dpi)[2]);
             assert_eq!(panel.read().unwrap(), config);
         }
@@ -198,7 +417,7 @@ fn native_controls_and_dib() {
             for p in [&mut ar, &mut panel] {
                 p.rescale(dpi).unwrap();
                 let dc = GetDC(p.hwnd);
-                let font = SendMessageW(GetDlgItem(p.hwnd, 11), WM_GETFONT, 0, 0);
+                let font = SendMessageW(p.item(11), WM_GETFONT, 0, 0);
                 let prev = SelectObject(dc, font as _);
                 let mut child = GetWindow(p.hwnd, GW_CHILD);
                 while !child.is_null() {
@@ -234,7 +453,7 @@ fn native_controls_and_dib() {
             0
         );
         assert_eq!(
-            GetWindowLongW(GetDlgItem(ar.hwnd, 11), GWL_EXSTYLE) as u32 & WS_EX_RTLREADING,
+            GetWindowLongW(ar.item(11), GWL_EXSTYLE) as u32 & WS_EX_RTLREADING,
             0
         );
         let dc = GetDC(ar.hwnd);
@@ -253,10 +472,7 @@ fn native_controls_and_dib() {
         assert!(!glyphs.contains(&0xffff));
         SelectObject(dc, prev);
         ReleaseDC(ar.hwnd, dc);
-        assert!(theme::selected(GetDlgItem(
-            ar.hwnd,
-            (settings::LANG + 1) as _
-        )));
+        assert!(theme::selected(ar.item(settings::LANG + 1)));
         assert_eq!(ar.read().unwrap().language, "ar");
 
         assert_eq!(panel.read().unwrap(), config);
@@ -501,10 +717,7 @@ unsafe fn verify_interactions() {
     app.editor = Some(editor::Editor::shared(Arc::clone(&sample), "region").unwrap());
     app.run(7).unwrap();
     let panel = app.settings.as_ref().unwrap();
-    assert!(theme::selected(GetDlgItem(
-        panel.hwnd,
-        (settings::LANG + 1) as _
-    )));
+    assert!(theme::selected(panel.item(settings::LANG + 1)));
     app.preference_event(WM_COMMAND, settings::LANG as _)
         .unwrap();
     assert!(!i18n::rtl());
@@ -565,9 +778,12 @@ unsafe fn verify_export_retry(ed: editor::Editor) {
         assert!(app.exporting);
         app.event(handle, WM_COMMAND, ui::APPLY as _).unwrap();
         assert_eq!(app.jobs, 1);
-        let (job, result, _) = recv
+        let Completion::Finished(job, result, _) = recv
             .recv_timeout(std::time::Duration::from_secs(5))
-            .unwrap();
+            .unwrap()
+        else {
+            panic!("unexpected editor request")
+        };
         assert!(job == Job::Edit);
         assert_eq!(result.is_ok(), succeeds);
         app.jobs -= 1;

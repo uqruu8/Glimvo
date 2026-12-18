@@ -127,7 +127,9 @@ pub enum Accent {
     Violet,
     Blue,
     Mint,
+    Amber,
     Rose,
+    Crimson,
 }
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Appearance {
@@ -136,9 +138,17 @@ pub struct Appearance {
 }
 impl Appearance {
     pub const SCHEMES: [Scheme; 3] = [Scheme::Dark, Scheme::Light, Scheme::System];
-    pub const ACCENTS: [Accent; 4] = [Accent::Violet, Accent::Blue, Accent::Mint, Accent::Rose];
+    pub const ACCENTS: [Accent; 6] = [
+        Accent::Violet,
+        Accent::Blue,
+        Accent::Mint,
+        Accent::Amber,
+        Accent::Rose,
+        Accent::Crimson,
+    ];
     const MODES: [&'static str; 3] = ["dark", "light", "system"];
-    const COLORS: [&'static str; 4] = ["violet", "blue", "mint", "rose"];
+    const COLORS: [&'static str; Self::ACCENTS.len()] =
+        ["violet", "blue", "mint", "amber", "rose", "crimson"];
 
     fn parse(line: &str) -> Option<Self> {
         if line.is_empty() {

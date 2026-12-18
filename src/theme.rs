@@ -138,7 +138,9 @@ pub unsafe fn button(item: &DRAWITEMSTRUCT) -> bool {
     true
 }
 pub unsafe fn select(parent: HWND, id: usize, active: bool) {
-    let child = GetDlgItem(parent, id as _);
+    mark(GetDlgItem(parent, id as _), active)
+}
+pub unsafe fn mark(child: HWND, active: bool) {
     SetWindowLongPtrW(
         child,
         GWLP_USERDATA,

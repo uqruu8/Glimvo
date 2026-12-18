@@ -5,11 +5,13 @@ use ui::{APPLY, BROWSE, CANCEL, CHIPS, FIRST, OPEN, Panel, RESET, SETTINGS_H, SE
 use windows_sys::Win32::System::SystemServices::{SS_CENTERIMAGE, SS_ENDELLIPSIS, SS_NOPREFIX};
 
 mod paint;
+mod pane;
+mod rounded;
 
 pub const NAV: usize = 60;
 pub const MODE: usize = 70;
 pub const COLOR: usize = 74;
-pub const RESET_LOOK: usize = 78;
+pub const RESET_LOOK: usize = 73;
 pub const LANG: usize = 80;
 const CONTENT: i32 = 222;
 const END: i32 = SETTINGS_W - 28;
@@ -59,7 +61,7 @@ impl Page {
             11 | 12 | 31..=33 | 40..=43 | 80..=83 => self == Self::General,
             20..=23 => self == Self::Capture,
             50..=56 => self == Self::Shortcuts,
-            70..=78 => self == Self::Appearance,
+            70..=79 => self == Self::Appearance,
             _ => false,
         }
     }
@@ -102,6 +104,16 @@ impl Settings {
                 [14, CARD_TOP + i as i32 * 50, NAV_W - 28, 44],
             )?;
         }
+        p.button(tr!(ResetKeys), RESET, [END - 172, 24, 172, 34])?;
+        p.control(
+            "STATIC",
+            "",
+            56,
+            SS_CENTERIMAGE as _,
+            [359, 24, END - 541, 34],
+        )?;
+        p.button(tr!(RestoreLook), RESET_LOOK, [END - 166, 24, 166, 34])?;
+        p.host.set(p.skin.pane.body);
         p.general(c)?;
         for (i, (title, on)) in [
             (tr!(EditFirst), c.edit),
@@ -123,16 +135,8 @@ impl Settings {
                     SWITCH_ROW - 10,
                 ],
             )?;
-            theme::select(p.hwnd, id, on);
+            theme::mark(p.item(id), on);
         }
-        p.button(tr!(ResetKeys), RESET, [END - 172, 24, 172, 34])?;
-        p.control(
-            "STATIC",
-            "",
-            56,
-            SS_CENTERIMAGE as _,
-            [359, 24, END - 541, 34],
-        )?;
         for i in 0..5 {
             p.button(
                 "",
@@ -141,7 +145,6 @@ impl Settings {
             )?;
         }
         p.set_keys(&c.keys, 0);
-        p.button(tr!(RestoreLook), RESET_LOOK, [END - 166, 24, 166, 34])?;
         for (i, label) in [tr!(Dark), tr!(Light), tr!(System)].into_iter().enumerate() {
             p.button(
                 label,
@@ -154,16 +157,22 @@ impl Settings {
                 ],
             )?;
         }
-        for (i, label) in [tr!(Violet), tr!(Blue), tr!(Mint), tr!(Rose)]
-            .into_iter()
-            .enumerate()
-        {
+        let accents = [
+            tr!(Violet),
+            tr!(Blue),
+            tr!(Mint),
+            tr!(Amber),
+            tr!(Rose),
+            tr!(Crimson),
+        ];
+        for (i, label) in accents.into_iter().enumerate() {
             p.button(
                 label,
                 COLOR + i,
-                [EDGE - 4 - (4 - i as i32) * 46, 194, 46, 42],
+                [EDGE - 4 - (accents.len() - i) as i32 * 46, 194, 46, 42],
             )?;
         }
+        p.host.set(p.hwnd);
         p.button(tr!(Cancel), CANCEL, [END - 224, 444, 104, 36])?;
         p.button(tr!(Apply), APPLY, [END - 110, 444, 110, 36])?;
         p.switch(Page::General);
@@ -188,7 +197,7 @@ impl Settings {
                         32,
                     ],
                 )?;
-                theme::select(self.hwnd, LANG + i, self.language == i);
+                theme::mark(self.item(LANG + i), self.language == i);
             }
         } else {
             let list = self.control(
@@ -244,7 +253,15 @@ impl Settings {
             SendMessageW(self.hwnd, WM_SETREDRAW, 0, 0);
         }
         self.skin.page.set(page);
-        self.show_controls(|id| page.shows(id));
+        let bottom = self.show_controls(|id| page.shows(id));
+        let height = if page == Page::Appearance {
+            180
+        } else {
+            CARD_H
+        };
+        self.skin
+            .pane
+            .layout(self.scale, height.max(bottom - CARD_TOP + 5), true);
         if visible {
             SendMessageW(self.hwnd, WM_SETREDRAW, 1, 0);
         }
@@ -262,7 +279,7 @@ impl Settings {
         let mut look = self.skin.look.get();
         match id {
             70..=72 => look.scheme = Appearance::SCHEMES[id - MODE],
-            74..=77 => look.accent = Appearance::ACCENTS[id - COLOR],
+            74..=79 => look.accent = Appearance::ACCENTS[id - COLOR],
             RESET_LOOK => look = Appearance::default(),
             _ => return,
         }
@@ -272,22 +289,35 @@ impl Settings {
     pub unsafe fn monitor_changed(&mut self) -> Result<(), String> {
         self.panel.monitor_changed()?;
         self.skin.rescale(self.scale)?;
+        self.skin.pane.resize(self.scale);
         self.redraw();
         Ok(())
     }
     #[cfg(test)]
     pub unsafe fn rescale(&mut self, dpi: i32) -> Result<(), String> {
         self.panel.rescale(dpi)?;
-        self.skin.rescale(dpi)
+        self.skin.rescale(dpi)?;
+        self.skin.pane.resize(dpi);
+        Ok(())
     }
     pub unsafe fn navigate(&self, message: &MSG) -> bool {
-        if message.message != WM_KEYDOWN
+        if !matches!(message.message, WM_KEYDOWN | WM_MOUSEWHEEL)
             || (message.hwnd != self.hwnd && IsChild(self.hwnd, message.hwnd) == 0)
         {
             return false;
         }
         let id = GetDlgCtrlID(message.hwnd) as usize;
+        if message.message == WM_MOUSEWHEEL {
+            return id != 31
+                && self
+                    .skin
+                    .pane
+                    .event(WM_MOUSEWHEEL, message.wParam, message.lParam);
+        }
         let key = message.wParam;
+        if matches!(key, 33 | 34) && id != 31 {
+            return self.skin.pane.page(key == 34);
+        }
         let ctrl_tab = key == 9 && GetKeyState(VK_CONTROL as _) < 0;
         if message.hwnd == self.hwnd && key == 9 && !ctrl_tab {
             SetFocus(GetDlgItem(self.hwnd, self.page().tab() as _));
@@ -308,7 +338,7 @@ impl Settings {
             match (id, key) {
                 (60..=64, 38 | 40) => (NAV, Page::ALL.len(), id),
                 (70..=72, 37 | 39) => (MODE, Appearance::SCHEMES.len(), id),
-                (74..=77, 37 | 39) => (COLOR, Appearance::ACCENTS.len(), id),
+                (74..=79, 37 | 39) => (COLOR, Appearance::ACCENTS.len(), id),
                 (80..=83, 37 | 39) => (LANG, i18n::LANGUAGES.len(), id),
                 _ => return false,
             }
@@ -321,16 +351,20 @@ impl Settings {
             (key == 37) != i18n::rtl()
         };
         let target = start + (index - start + if back { count - 1 } else { 1 }) % count;
-        SetFocus(GetDlgItem(self.hwnd, target as _));
+        SetFocus(self.item(target));
+        self.reveal_focus();
         PostMessageW(self.hwnd, WM_COMMAND, target, 0);
         true
+    }
+    pub unsafe fn reveal_focus(&self) {
+        self.skin.pane.reveal(GetFocus());
     }
     pub unsafe fn refresh_preview(&self) {
         let label = preview(&self.text(12), now()).unwrap_or_else(|_| tr!(Invalid).into());
         self.set(43, &label)
     }
     pub unsafe fn insert(&self, chip: &str) {
-        let field = GetDlgItem(self.hwnd, 12);
+        let field = self.item(12);
         SetFocus(field);
         SendMessageW(
             field,
@@ -354,7 +388,7 @@ impl Settings {
             } else {
                 self.set(FIRST + i, name);
             }
-            theme::select(self.hwnd, FIRST + i, waiting);
+            theme::mark(self.item(FIRST + i), waiting);
         }
         self.skin.conflict.set(busy != 0);
         InvalidateRect(
@@ -365,7 +399,7 @@ impl Settings {
         self.set(56, if busy != 0 { tr!(HotkeyBusy) } else { "" });
     }
     pub unsafe fn draft(&self) -> Config {
-        let checked = |id| theme::selected(GetDlgItem(self.hwnd, id));
+        let checked = |id| theme::selected(self.item(id));
         Config {
             language: i18n::LANGUAGES[self.language].code.into(),
             appearance: self.skin.look.get(),

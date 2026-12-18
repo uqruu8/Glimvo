@@ -222,7 +222,10 @@ enum Job {
     Capture,
     Edit,
 }
-type Completion = (Job, Result<(), String>, Option<toast::Preview>);
+enum Completion {
+    Finished(Job, Result<(), String>, Option<toast::Preview>),
+    Review(Shot),
+}
 fn confirm_discard(owner: HWND, message: &str) -> bool {
     unsafe {
         MessageBoxW(
@@ -256,6 +259,7 @@ struct App {
     busy: u8,
     last_region: Option<Area>,
     exporting: bool,
+    reviewing: bool,
     scroll: Option<scroll::Scroll>,
     pin: Option<pin::Pin>,
     settings: Option<settings::Settings>,
@@ -274,6 +278,7 @@ impl App {
             busy: 0,
             last_region: None,
             exporting: false,
+            reviewing: false,
             toast: None,
             generation: 0,
             scroll: None,
@@ -390,7 +395,7 @@ impl App {
     unsafe fn run(&mut self, id: usize) -> Result<(), String> {
         if id == 9
             && !self.quit
-            && (self.scroll.is_some() || self.editor.is_some() && !self.exporting)
+            && (self.scroll.is_some() || self.reviewing || self.editor.is_some() && !self.exporting)
             && !confirm_discard(null_mut(), tr!(ConfirmExit))
         {
             return Ok(());
@@ -414,6 +419,9 @@ impl App {
             if self.toast.take().is_some() {
                 windows_sys::Win32::Graphics::Dwm::DwmFlush();
             }
+        }
+        if self.reviewing && matches!(id, 1..=3 | 8 | 10 | 14) {
+            return Err(tr!(Busy).into());
         }
         if self.exporting && matches!(id, 1..=3 | 8 | 10 | 14) {
             return Err(tr!(Saving).into());
@@ -491,12 +499,24 @@ impl App {
         let Some(target) = view.windows.get(index) else {
             return Ok(());
         };
+        let window = target.window;
         if view.action == 3 {
-            let s = view.shot.region(target.area)?;
+            let fallback = view.shot.region(target.area)?;
+            let available = window.bounds(view.r).is_some();
             self.view = None;
-            self.after(s, "window")
+            if !available {
+                return self.after(fallback, "window");
+            }
+            if self.c.edit {
+                self.worker(move || Completion::Review(window.snapshot(fallback)))?;
+                self.reviewing = true;
+                Ok(())
+            } else {
+                self.export("window", Job::Capture, move || {
+                    Arc::new(window.snapshot(fallback))
+                })
+            }
         } else {
-            let window = target.window;
             let gif = view.action == 5;
             let desk = view.r;
             self.view = None;
@@ -512,8 +532,8 @@ impl App {
     ) -> Result<(), String> {
         let (tx, rx) = mpsc::channel();
         let c = self.c.clone();
-        self.worker(Job::Recording, None, move || {
-            record::run(c, r, window, gif, rx)
+        self.worker(move || {
+            Completion::Finished(Job::Recording, record::run(c, r, window, gif, rx), None)
         })?;
         self.recording = Some(Recording {
             stop: tx,
@@ -526,17 +546,12 @@ impl App {
         }
         Ok(())
     }
-    fn worker(
-        &mut self,
-        job: Job,
-        preview: Option<toast::Preview>,
-        f: impl FnOnce() -> Result<(), String> + Send + 'static,
-    ) -> Result<(), String> {
+    fn worker(&mut self, f: impl FnOnce() -> Completion + Send + 'static) -> Result<(), String> {
         let hwnd = self.hwnd as usize;
         let send = self.send.clone();
         std::thread::Builder::new()
             .spawn(move || {
-                let _ = send.send((job, f(), preview));
+                let _ = send.send(f());
                 unsafe {
                     PostMessageW(hwnd as _, DONE, 0, 0);
                 }
@@ -553,34 +568,40 @@ impl App {
             self.editor = Some(unsafe { editor::Editor::new(s, kind)? });
             Ok(())
         } else {
-            self.output(Arc::new(s), kind, Job::Capture)
+            self.export(kind, Job::Capture, move || Arc::new(s))
         }
     }
-    fn output(&mut self, s: Arc<Shot>, kind: &'static str, job: Job) -> Result<(), String> {
+    fn export(
+        &mut self,
+        kind: &'static str,
+        job: Job,
+        image: impl FnOnce() -> Arc<Shot> + Send + 'static,
+    ) -> Result<(), String> {
         if self.jobs >= 2 + usize::from(self.recording.is_some()) {
             return Err(tr!(Busy).into());
         }
         let c = self.c.clone();
         let owner = self.hwnd as usize;
         let ticket = c.copy.then(screen::reserve_copy);
-        let preview = (c.toast && self.recording.is_none()).then(|| toast::Preview {
-            shot: Arc::clone(&s),
-            kind,
-            generation: self.generation,
-            directory: c.dir.clone(),
-        });
-        self.worker(job, preview, move || {
-            let copied = if let Some(id) = ticket {
-                screen::copy(owner as _, &s, id)
+        let generation = self.generation;
+        let show = c.toast && self.recording.is_none();
+        self.worker(move || {
+            let s = image();
+            let copied = ticket.map_or(Ok(()), |id| screen::copy(owner as _, &s, id));
+            let saved = if c.save {
+                c.create(kind, "png")
+                    .and_then(|(f, _)| s.png(f))
+                    .map_err(|e| tr!(SaveError, e))
             } else {
                 Ok(())
             };
-            if c.save {
-                c.create(kind, "png")
-                    .and_then(|(f, _)| s.png(f))
-                    .map_err(|e| tr!(SaveError, e))?;
-            }
-            copied
+            let preview = show.then_some(toast::Preview {
+                shot: s,
+                kind,
+                generation,
+                directory: c.dir,
+            });
+            Completion::Finished(job, saved.and(copied), preview)
         })
     }
     unsafe fn event(&mut self, h: HWND, msg: u32, l: isize) -> Result<(), String> {
@@ -630,8 +651,12 @@ impl App {
                         0 => {
                             let ticket = screen::reserve_copy();
                             let owner = self.hwnd as usize;
-                            self.worker(Job::Capture, None, move || {
-                                screen::copy(owner as _, &s, ticket)
+                            self.worker(move || {
+                                Completion::Finished(
+                                    Job::Capture,
+                                    screen::copy(owner as _, &s, ticket),
+                                    None,
+                                )
                             })?
                         }
                         1 => {
@@ -678,7 +703,7 @@ impl App {
                 (WM_COMMAND, ui::APPLY) => {
                     let shot = Arc::clone(&ed.shot);
                     let kind = ed.kind;
-                    self.output(shot, kind, Job::Edit)?;
+                    self.export(kind, Job::Edit, move || shot)?;
                     self.exporting = true;
                     ShowWindow(h, SW_HIDE);
                 }
@@ -840,8 +865,21 @@ unsafe fn start() -> Result<(), String> {
 
     let mut m = MSG::default();
     loop {
-        while let Ok((job, res, preview)) = recv.try_recv() {
+        while let Ok(completion) = recv.try_recv() {
             app.jobs -= 1;
+            let (job, res, preview) = match completion {
+                Completion::Finished(job, res, preview) => (job, res, preview),
+                Completion::Review(shot) => {
+                    app.reviewing = false;
+                    if !app.quit {
+                        match editor::Editor::new(shot, "window") {
+                            Ok(editor) => app.editor = Some(editor),
+                            Err(err) => alert(&err),
+                        }
+                    }
+                    continue;
+                }
+            };
             if job == Job::Edit {
                 app.finish_edit(res.is_ok())
             }
@@ -927,6 +965,8 @@ unsafe fn start() -> Result<(), String> {
                 }) {
                     TranslateMessage(&m);
                     DispatchMessageW(&m);
+                } else if let Some(p) = &app.settings {
+                    p.reveal_focus();
                 }
                 Ok(())
             }

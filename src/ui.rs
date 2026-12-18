@@ -9,6 +9,33 @@ pub const OPEN: usize = 33;
 pub const CHIPS: [&str; 3] = ["{date}", "{time}", "{kind}"];
 pub const SETTINGS_W: i32 = 792;
 pub const SETTINGS_H: i32 = 504;
+pub const MIN_SETTINGS_H: i32 = 396;
+
+fn fit(dpi: i32, work: RECT, editor: bool) -> i32 {
+    let (width, height) = if editor {
+        (750, 300)
+    } else {
+        (SETTINGS_W, MIN_SETTINGS_H)
+    };
+    dpi.min((work.right - work.left - 24) * 96 / width)
+        .min((work.bottom - work.top - 58) * 96 / height)
+        .max(64)
+}
+
+pub unsafe fn monitor(hwnd: HWND) -> Option<(RECT, i32)> {
+    let mut info = MONITORINFO {
+        cbSize: size_of::<MONITORINFO>() as _,
+        ..Default::default()
+    };
+    if GetMonitorInfoW(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST), &mut info) == 0 {
+        return None;
+    }
+    let editor = GetWindowLongW(hwnd, GWL_STYLE) as u32 & WS_MAXIMIZEBOX != 0;
+    Some((
+        info.rcWork,
+        fit(GetDpiForWindow(hwnd) as i32, info.rcWork, editor),
+    ))
+}
 
 pub fn scaled([x, y, w, h]: [i32; 4], dpi: i32) -> [i32; 4] {
     let px = |n: i32| n * dpi / 96;
@@ -20,7 +47,8 @@ pub struct Panel {
     font: HFONT,
     pub scale: i32,
     layout_width: i32,
-    controls: std::cell::RefCell<Vec<(HWND, [i32; 4])>>,
+    pub host: std::cell::Cell<HWND>,
+    controls: std::cell::RefCell<Vec<(HWND, usize, [i32; 4])>>,
 }
 impl Drop for Panel {
     fn drop(&mut self) {
@@ -31,19 +59,14 @@ impl Drop for Panel {
     }
 }
 impl Panel {
-    pub unsafe fn new(title: &str, w: i32, h: i32, resize: bool) -> Result<Self, String> {
+    pub unsafe fn new(title: &str, w: i32, h: i32, editor: bool) -> Result<Self, String> {
         let mut work = RECT::default();
         SystemParametersInfoW(SPI_GETWORKAREA, 0, (&raw mut work).cast(), 0);
-        let room_x = (work.right - work.left - 24).max(1);
-        let room_y = (work.bottom - work.top - 58).max(1);
-        let dpi = (GetDpiForSystem() as i32)
-            .min(room_x * 96 / if resize { 750 } else { w })
-            .min(room_y * 96 / if resize { 300 } else { h })
-            .max(64);
-        let style = if resize {
+        let dpi = fit(GetDpiForSystem() as i32, work, editor);
+        let style = if editor {
             WS_OVERLAPPEDWINDOW
         } else {
-            WS_CAPTION | WS_SYSMENU
+            WS_CAPTION | WS_SYSMENU | WS_THICKFRAME
         };
         let mut bounds = RECT {
             right: w * dpi / 96,
@@ -74,7 +97,8 @@ impl Panel {
             hwnd,
             font,
             scale: dpi,
-            layout_width: if resize { 744 } else { w },
+            layout_width: if editor { 744 } else { w },
+            host: std::cell::Cell::new(hwnd),
             controls: Default::default(),
         })
     }
@@ -104,7 +128,7 @@ impl Panel {
         if font.is_null() {
             return Err(tr!(ResizeFont).into());
         }
-        for &(h, rect) in self.controls.get_mut().iter() {
+        for &(h, _, rect) in self.controls.get_mut().iter() {
             let [x, y, w, height] = scaled(rect, dpi);
             SendMessageW(h, WM_SETFONT, font as usize, 0);
             MoveWindow(h, x, y, w, height, 1);
@@ -116,30 +140,15 @@ impl Panel {
         Ok(())
     }
     pub unsafe fn monitor_changed(&mut self) -> Result<(), String> {
-        let dpi = GetDpiForWindow(self.hwnd) as i32;
-        let mut info = MONITORINFO {
-            cbSize: size_of::<MONITORINFO>() as _,
-            ..Default::default()
+        let Some((work, dpi)) = monitor(self.hwnd) else {
+            return Ok(());
         };
         let mut r = RECT::default();
-        if GetMonitorInfoW(
-            MonitorFromWindow(self.hwnd, MONITOR_DEFAULTTONEAREST),
-            &mut info,
-        ) == 0
-            || GetWindowRect(self.hwnd, &mut r) == 0
-        {
+        if self.scale == dpi || GetWindowRect(self.hwnd, &mut r) == 0 {
             return Ok(());
         }
-        let work = info.rcWork;
         let (w, h) = (work.right - work.left, work.bottom - work.top);
-        let editor = GetWindowLongW(self.hwnd, GWL_STYLE) as u32 & WS_THICKFRAME != 0;
-        let dpi = dpi
-            .min((w - 24) * 96 / if editor { 750 } else { SETTINGS_W })
-            .min((h - 58) * 96 / if editor { 300 } else { SETTINGS_H })
-            .max(64);
-        if self.scale == dpi {
-            return Ok(());
-        }
+        let editor = GetWindowLongW(self.hwnd, GWL_STYLE) as u32 & WS_MAXIMIZEBOX != 0;
         let mut client = RECT::default();
         GetClientRect(self.hwnd, &mut client);
         let mut bounds = RECT {
@@ -152,7 +161,8 @@ impl Panel {
             bottom: if editor {
                 (client.bottom * 96 / self.scale).max(300)
             } else {
-                SETTINGS_H
+                ((client.bottom * 96 + self.scale / 2) / self.scale)
+                    .clamp(MIN_SETTINGS_H, SETTINGS_H)
             } * dpi
                 / 96,
             ..Default::default()
@@ -233,7 +243,7 @@ impl Panel {
             y,
             w,
             h,
-            self.hwnd,
+            self.host.get(),
             id as _,
             GetModuleHandleW(null_mut()),
             null_mut(),
@@ -241,7 +251,7 @@ impl Panel {
         if child.is_null() {
             return Err(last());
         }
-        self.controls.borrow_mut().push((child, rect));
+        self.controls.borrow_mut().push((child, id, rect));
         if class == "BUTTON" {
             theme::watch(child);
         } else if class == "EDIT" {
@@ -264,22 +274,34 @@ impl Panel {
         self.control("BUTTON", label, id, 0, r)?;
         Ok(())
     }
+    pub fn item(&self, id: usize) -> HWND {
+        self.controls
+            .borrow()
+            .iter()
+            .find(|(_, key, _)| *key == id)
+            .map_or(null_mut(), |(hwnd, _, _)| *hwnd)
+    }
     pub unsafe fn text(&self, id: i32) -> String {
-        let h = GetDlgItem(self.hwnd, id);
+        let h = self.item(id as usize);
         let mut data = vec![0u16; GetWindowTextLengthW(h).clamp(0, 8193) as usize + 1];
         let n = GetWindowTextW(h, data.as_mut_ptr(), data.len() as i32);
         String::from_utf16_lossy(&data[..n as usize])
     }
     pub unsafe fn set(&self, id: usize, text: &str) {
-        SetWindowTextW(GetDlgItem(self.hwnd, id as _), wide(text).as_ptr());
+        SetWindowTextW(self.item(id), wide(text).as_ptr());
     }
-    pub unsafe fn show_controls(&self, visible: impl Fn(usize) -> bool) {
-        for &(h, _) in self.controls.borrow().iter() {
-            let show = visible(GetDlgCtrlID(h) as usize);
+    pub unsafe fn show_controls(&self, visible: impl Fn(usize) -> bool) -> i32 {
+        let mut bottom = 0;
+        for &(h, id, [_, y, _, height]) in self.controls.borrow().iter() {
+            let show = visible(id);
+            if show && GetParent(h) != self.hwnd {
+                bottom = bottom.max(y + height);
+            }
             if show != (GetWindowLongW(h, GWL_STYLE) as u32 & WS_VISIBLE != 0) {
                 ShowWindow(h, if show { SW_SHOWNA } else { SW_HIDE });
             }
         }
+        bottom
     }
     pub unsafe fn follow(&self, other: &Self) {
         let mut r = RECT::default();

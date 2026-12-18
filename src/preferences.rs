@@ -38,7 +38,7 @@ impl App {
         let Some(index) = p.listening.get() else {
             return Ok(p.navigate(m));
         };
-        if GetFocus() != GetDlgItem(p.hwnd, (ui::FIRST + index) as _) {
+        if GetFocus() != p.item(ui::FIRST + index) {
             self.stop_listening()?;
             return Ok(false);
         }
@@ -101,12 +101,7 @@ impl App {
             Ok(p) => p,
             Err(e) => {
                 i18n::select(&self.c.language);
-                SendMessageW(
-                    GetDlgItem(old.hwnd, 31),
-                    CB_SETCURSEL,
-                    i18n::index(&self.c.language),
-                    0,
-                );
+                SendMessageW(old.item(31), CB_SETCURSEL, i18n::index(&self.c.language), 0);
                 return Err(e);
             }
         };
@@ -125,7 +120,7 @@ impl App {
             } else {
                 31
             };
-            SetFocus(GetDlgItem(p.hwnd, id as _));
+            SetFocus(p.item(id));
         }
         Ok(())
     }
@@ -155,14 +150,14 @@ impl App {
                 InvalidateRect(p.hwnd, null_mut(), 0);
             }
             (WM_COMMAND, 31, n) if n == CBN_SELCHANGE as usize => {
-                self.language(SendMessageW(GetDlgItem(p.hwnd, 31), CB_GETCURSEL, 0, 0) as usize)?
+                self.language(SendMessageW(p.item(31), CB_GETCURSEL, 0, 0) as usize)?
             }
             (WM_COMMAND, 80..=83, 0) => self.language(id - settings::LANG)?,
             (WM_COMMAND, 60..=64, 0) => {
                 p.switch(Page::ALL[id - settings::NAV]);
                 SetFocus(GetDlgItem(p.hwnd, id as _));
             }
-            (WM_COMMAND, 70..=72 | 74..=78, 0) => p.appearance(id),
+            (WM_COMMAND, 70..=79, 0) => p.appearance(id),
             (WM_COMMAND, ui::BROWSE, 0) => {
                 if let Some(path) = folder::pick(p.hwnd, &p.text(11))? {
                     p.set(11, &path)
@@ -171,12 +166,12 @@ impl App {
             (WM_COMMAND, ui::OPEN, 0) => folder::open(&p.draft().dir)?,
             (WM_COMMAND, 40..=42, 0) => p.insert(ui::CHIPS[id - 40]),
             (WM_COMMAND, 20..=23, 0) => {
-                let checked = theme::selected(GetDlgItem(p.hwnd, id as _));
-                theme::select(p.hwnd, id, !checked);
+                let checked = theme::selected(p.item(id));
+                theme::mark(p.item(id), !checked);
             }
             (WM_COMMAND, 50..=54, 0) => {
                 hotkey::clear(self.hwnd);
-                SetFocus(GetDlgItem(p.hwnd, id as _));
+                SetFocus(p.item(id));
                 p.listening.set(Some(id - ui::FIRST));
                 p.display_keys(self.conflicts(p));
             }

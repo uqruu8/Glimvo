@@ -1,6 +1,7 @@
 use super::*;
 use windows_sys::Win32::{
     Graphics::Dwm::*,
+    Storage::Xps::PrintWindow,
     System::{DataExchange::*, Memory::*},
 };
 pub fn desktop() -> Area {
@@ -20,6 +21,9 @@ pub struct WindowRef {
 }
 impl WindowRef {
     pub fn bounds(self, desk: Area) -> Option<Area> {
+        desk.clip(self.frame()?)
+    }
+    fn frame(self) -> Option<Area> {
         unsafe {
             let h = self.handle as HWND;
             let mut pid = 0;
@@ -46,8 +50,101 @@ impl WindowRef {
             {
                 return None;
             }
-            desk.clip(Area::between((r.left, r.top), (r.right, r.bottom)))
+            Some(Area::between((r.left, r.top), (r.right, r.bottom)))
         }
+    }
+    pub fn snapshot(self, mut image: Shot) -> Shot {
+        let mut capture = WindowCapture::default();
+        if let Some(frame) = self.frame()
+            && let Some((surface, crop)) = capture.print(self, frame)
+            && surface.copy_region(crop, &mut image.data).is_ok()
+        {
+            image.w = crop.w;
+            image.h = crop.h;
+        }
+        image
+    }
+}
+
+#[derive(Default)]
+pub struct WindowCapture {
+    buffer: Option<Surface>,
+}
+
+impl WindowCapture {
+    fn print(&mut self, window: WindowRef, frame: Area) -> Option<(&Surface, Area)> {
+        let hwnd = window.handle as HWND;
+        unsafe {
+            let mut rect = RECT::default();
+            if GetWindowRect(hwnd, &mut rect) == 0
+                || SendMessageTimeoutW(
+                    hwnd,
+                    WM_NULL,
+                    0,
+                    0,
+                    SMTO_ABORTIFHUNG | SMTO_BLOCK,
+                    75,
+                    null_mut(),
+                ) == 0
+            {
+                return None;
+            }
+            let raw = Area::between((rect.left, rect.top), (rect.right, rect.bottom));
+            let visible = raw.clip(frame)?;
+            let crop = Area {
+                x: visible.x - raw.x,
+                y: visible.y - raw.y,
+                ..visible
+            };
+            if self
+                .buffer
+                .as_ref()
+                .is_none_or(|s| (s.w, s.h) != (raw.w, raw.h))
+            {
+                self.buffer = None;
+                self.buffer = Some(Surface::new(raw.w, raw.h).ok()?);
+            }
+            let surface = self.buffer.as_mut()?;
+            let dc = surface.dc;
+            let saved = SaveDC(dc);
+            if saved == 0 {
+                return None;
+            }
+            let printed = PatBlt(dc, 0, 0, raw.w, raw.h, BLACKNESS) != 0
+                && PrintWindow(hwnd, dc, PW_RENDERFULLCONTENT) != 0;
+            RestoreDC(dc, saved);
+            GdiFlush();
+            if !printed {
+                return None;
+            }
+            let mut client = RECT::default();
+            let mut pt = POINT::default();
+            let check =
+                if GetClientRect(hwnd, &mut client) != 0 && ClientToScreen(hwnd, &mut pt) != 0 {
+                    crop.clip(Area {
+                        x: pt.x.saturating_sub(raw.x),
+                        y: pt.y.saturating_sub(raw.y),
+                        w: client.right,
+                        h: client.bottom,
+                    })
+                    .unwrap_or(crop)
+                } else {
+                    crop
+                };
+            (!surface.blank(check)).then_some((surface, crop))
+        }
+    }
+    pub fn grab(&mut self, window: WindowRef, output: &mut Surface) -> Result<Area, String> {
+        let desk = desktop();
+        let frame = window.frame().ok_or(tr!(WindowGone))?;
+        let visible = desk.clip(frame).ok_or(tr!(WindowGone))?;
+        if let Some((src, crop)) = self.print(window, frame)
+            && output.blit(src.dc, crop, SRCCOPY)
+        {
+            return Ok(frame);
+        }
+        output.grab(visible)?;
+        Ok(visible)
     }
 }
 pub struct Target {
@@ -187,18 +284,19 @@ impl Surface {
             if screen.is_null() {
                 return Err(last());
             }
+            let ok = self.blit(screen, r, SRCCOPY | CAPTUREBLT);
+            ReleaseDC(null_mut(), screen);
+            if !ok {
+                Err(tr!(GrabFailed).into())
+            } else {
+                Ok(())
+            }
+        }
+    }
+    fn blit(&mut self, src: HDC, r: Area, op: u32) -> bool {
+        unsafe {
             let ok = if self.w == r.w && self.h == r.h {
-                BitBlt(
-                    self.dc,
-                    0,
-                    0,
-                    r.w,
-                    r.h,
-                    screen,
-                    r.x,
-                    r.y,
-                    SRCCOPY | CAPTUREBLT,
-                )
+                BitBlt(self.dc, 0, 0, r.w, r.h, src, r.x, r.y, op)
             } else {
                 let dst = viewport(r, self.w, self.h);
                 SetStretchBltMode(self.dc, COLORONCOLOR);
@@ -208,18 +306,31 @@ impl Surface {
                     0
                 } else {
                     StretchBlt(
-                        self.dc, dst.x, dst.y, dst.w, dst.h, screen, r.x, r.y, r.w, r.h, SRCCOPY,
+                        self.dc, dst.x, dst.y, dst.w, dst.h, src, r.x, r.y, r.w, r.h, SRCCOPY,
                     )
                 }
             };
-            ReleaseDC(null_mut(), screen);
             GdiFlush();
-            if ok == 0 {
-                Err(tr!(GrabFailed).into())
-            } else {
-                Ok(())
-            }
+            ok != 0
         }
+    }
+    fn blank(&self, r: Area) -> bool {
+        let data = self.bytes();
+        let white = data[((r.y * self.w + r.x) * 4) as usize] > 127;
+        (r.y..r.y + r.h).all(|y| {
+            let start = ((y * self.w + r.x) * 4) as usize;
+            data[start..start + r.w as usize * 4]
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .all(|p| {
+                    if white {
+                        p[0].min(p[1]).min(p[2]) >= 252
+                    } else {
+                        p[0].max(p[1]).max(p[2]) <= 3
+                    }
+                })
+        })
     }
     pub fn pointer(&mut self, r: Area) {
         unsafe {
@@ -269,6 +380,15 @@ impl Surface {
         }
     }
     pub fn region(&self, r: Area) -> Result<Shot, String> {
+        let mut data = Vec::new();
+        self.copy_region(r, &mut data)?;
+        Ok(Shot {
+            w: r.w,
+            h: r.h,
+            data,
+        })
+    }
+    fn copy_region(&self, r: Area, data: &mut Vec<u8>) -> Result<(), String> {
         if r.clip(Area {
             x: 0,
             y: 0,
@@ -278,16 +398,15 @@ impl Surface {
         {
             return Err(tr!(OutsideSelection).into());
         }
-        let mut data = pixel_buffer(r.w, r.h)?;
+        let len = pixel_bytes(r.w, r.h).ok_or(tr!(TooLarge))?;
+        data.try_reserve_exact(len.saturating_sub(data.len()))
+            .map_err(|_| tr!(Memory))?;
+        data.clear();
         for y in r.y..r.y + r.h {
             let start = ((y * self.w + r.x) * 4) as usize;
             data.extend_from_slice(&self.bytes()[start..start + r.w as usize * 4]);
         }
-        Ok(Shot {
-            w: r.w,
-            h: r.h,
-            data,
-        })
+        Ok(())
     }
     pub fn load(&mut self, s: &Shot) -> Result<(), String> {
         if s.w != self.w || s.h != self.h || s.data.len() != self.bytes().len() {
@@ -301,6 +420,12 @@ impl Surface {
     }
     pub fn bytes(&self) -> &[u8] {
         unsafe { std::slice::from_raw_parts(self.bits, (self.w * self.h * 4) as usize) }
+    }
+    pub fn pixels_mut(&mut self) -> &mut [[u8; 4]] {
+        unsafe {
+            GdiFlush();
+            std::slice::from_raw_parts_mut(self.bits.cast(), (self.w * self.h) as usize)
+        }
     }
 }
 impl Drop for Surface {
@@ -392,6 +517,24 @@ pub fn copy(owner: HWND, s: &Shot, id: u64) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn blank_client_ignores_caption_and_alpha() {
+        let mut surface = Surface::new(8, 6).unwrap();
+        let client = Area::between((1, 2), (7, 5));
+        for value in [0, 255] {
+            let mut shot = Shot {
+                w: 8,
+                h: 6,
+                data: [value, value, value, 117].repeat(48),
+            };
+            shot.data[0] = 90;
+            surface.load(&shot).unwrap();
+            assert!(surface.blank(client));
+            shot.data[4 * (4 * 8 + 6) + 2] = 124;
+            surface.load(&shot).unwrap();
+            assert!(!surface.blank(client));
+        }
+    }
     #[test]
     fn recording_keeps_aspect_ratio() {
         let source = Area::between((-40, -10), (120, 80));

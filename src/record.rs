@@ -227,13 +227,16 @@ pub fn run(
     unsafe {
         windows_sys::Win32::Graphics::Dwm::DwmFlush();
     }
+    let mut capture = screen::WindowCapture::default();
     stream(c, (w, h), gif, stop, |surface| {
         let source = match window {
-            Some(w) => w.bounds(screen::desktop()).ok_or(tr!(WindowGone))?,
-            None if screen::desktop().clip(r) == Some(r) => r,
+            Some(w) => capture.grab(w, surface)?,
+            None if screen::desktop().clip(r) == Some(r) => {
+                surface.grab(r)?;
+                r
+            }
             None => return Err(tr!(OutsideSelection).into()),
         };
-        surface.grab(source)?;
         surface.pointer(source);
         Ok(())
     })

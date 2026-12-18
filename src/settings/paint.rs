@@ -21,6 +21,7 @@ struct Palette {
     muted: u32,
     warning: u32,
     accent: u32,
+    solid: u32,
     tint: u32,
     on_accent: u32,
     off: u32,
@@ -51,13 +52,38 @@ fn blend(a: u32, b: u32, b_percent: u32) -> u32 {
     channel(0) | channel(8) | channel(16)
 }
 impl Palette {
-    fn swatch(light: bool, accent: Accent) -> u32 {
-        let colors = if light {
-            [0x6E4BCC, 0x2564C7, 0x137664, 0xB33364]
-        } else {
-            [0xAE97FF, 0x86B9FF, 0x76D7BF, 0xF495B4]
+    fn swatch(light: bool, accent: Accent) -> (u32, u32) {
+        let (dark, dark_ink, light_fill, light_ink) = match accent {
+            Accent::Violet => (0xAE97FF, 0xBDAAFF, 0x6E4BCC, 0x6034B5),
+            Accent::Blue => (0x83B7F7, 0x93C4FF, 0x2264AE, 0x164E94),
+            Accent::Mint => (0x73CBB6, 0x82D4C0, 0x117364, 0x125F55),
+            Accent::Amber => (0xEDB66E, 0xF4C181, 0x98570D, 0x804908),
+            Accent::Rose => (0xEC99B6, 0xF7A4C0, 0xAA3965, 0x942953),
+            Accent::Crimson => (0xC63851, 0xFF98A9, 0xA3213B, 0x911D34),
         };
-        rgb(colors[accent as usize])
+        if light {
+            (rgb(light_fill), rgb(light_ink))
+        } else {
+            (rgb(dark), rgb(dark_ink))
+        }
+    }
+    fn primary(self, hover: bool, down: bool) -> u32 {
+        let towards = if self.on_accent == rgb(0xFFFFFF) {
+            0
+        } else {
+            rgb(0xFFFFFF)
+        };
+        blend(
+            self.solid,
+            towards,
+            if down {
+                18
+            } else if hover {
+                9
+            } else {
+                0
+            },
+        )
     }
     fn new(look: Appearance) -> Self {
         let light = match look.scheme {
@@ -66,12 +92,13 @@ impl Palette {
             Scheme::System => system_is_light(),
         };
         let tone = |dark, bright| rgb(if light { bright } else { dark });
-        let accent = Self::swatch(light, look.accent);
+        let (solid, accent) = Self::swatch(light, look.accent);
         let base = tone(0x171420, 0xF6F5FA);
         Self {
             light,
             base,
             accent,
+            solid,
             rail: tone(0x13111B, 0xEFEEF5),
             card: tone(0x211E2D, 0xFFFFFF),
             line: tone(0x363143, 0xE3E0EB),
@@ -83,9 +110,13 @@ impl Palette {
             ink: tone(0xF7F5FF, 0x211D2F),
             muted: tone(0xB6B0C7, 0x615B73),
             warning: tone(0xFFC37B, 0xA75011),
-            tint: blend(base, accent, 15),
-            on_accent: tone(0x171420, 0xFFFFFF),
-            off: tone(0x5A556C, 0x858095),
+            tint: blend(base, accent, 13),
+            on_accent: if light || look.accent == Accent::Crimson {
+                rgb(0xFFFFFF)
+            } else {
+                base
+            },
+            off: tone(0x77728A, 0x777186),
         }
     }
 }
@@ -148,31 +179,36 @@ impl Fonts {
 
 pub(super) struct Skin {
     pub page: Cell<Page>,
+    pub pane: pane::Pane,
+    owner: HWND,
     pub look: Cell<Appearance>,
     pub conflict: Cell<bool>,
     colors: Cell<Palette>,
     fonts: RefCell<Fonts>,
+    corners: RefCell<rounded::Corners>,
     rtl: bool,
 }
 impl Skin {
     pub unsafe fn attach(panel: &Panel, look: Appearance) -> Result<Box<Self>, String> {
         let colors = Palette::new(look);
         let skin = Box::new(Self {
+            owner: panel.hwnd,
+            pane: pane::Pane::new(panel.hwnd, panel.scale)?,
             page: Cell::new(Page::General),
             look: Cell::new(look),
             conflict: Cell::new(false),
             colors: Cell::new(colors),
             fonts: RefCell::new(Fonts::new(panel.scale)?),
+            corners: RefCell::new(rounded::Corners::new(panel.scale)?),
             rtl: i18n::rtl(),
         });
-        if SetWindowSubclass(
-            panel.hwnd,
-            Some(subclass),
-            1,
-            std::ptr::from_ref(&*skin) as usize,
-        ) == 0
-        {
-            return Err(last());
+        for hwnd in [panel.hwnd, skin.pane.body] {
+            if SetWindowSubclass(hwnd, Some(subclass), 1, std::ptr::from_ref(&*skin) as usize) == 0
+            {
+                let e = last();
+                skin.detach(panel.hwnd);
+                return Err(e);
+            }
         }
         if colors.light {
             theme::titlebar_mode(panel.hwnd, false);
@@ -180,6 +216,8 @@ impl Skin {
         Ok(skin)
     }
     pub unsafe fn detach(&self, hwnd: HWND) {
+        self.pane.stop();
+        RemoveWindowSubclass(self.pane.body, Some(subclass), 1);
         RemoveWindowSubclass(hwnd, Some(subclass), 1);
     }
     pub unsafe fn change(&self, hwnd: HWND, look: Appearance) {
@@ -191,6 +229,7 @@ impl Skin {
     }
     pub unsafe fn rescale(&self, dpi: i32) -> Result<(), String> {
         if self.fonts.borrow().dpi != dpi {
+            self.corners.replace(rounded::Corners::new(dpi)?);
             self.fonts.replace(Fonts::new(dpi)?);
         }
         Ok(())
@@ -218,11 +257,14 @@ impl Skin {
             rtl: self.rtl,
             colors: self.colors.get(),
             fonts: &self.fonts.borrow(),
+            corners: &self.corners,
         };
         if let Some(i) = item {
             canvas.button(i, self);
+        } else if hwnd == self.pane.body {
+            canvas.card(hwnd, self.page.get(), self.pane.height.get());
         } else {
-            canvas.body(hwnd, self.page.get());
+            canvas.chrome(self.page.get(), self.pane.thumb());
         }
         RestoreDC(dc, saved);
     }
@@ -236,7 +278,44 @@ unsafe extern "system" fn subclass(
     data: usize,
 ) -> isize {
     let skin = &*(data as *const Skin);
+    if hwnd == skin.owner && skin.pane.event(msg, w, l) {
+        return 0;
+    }
     match msg {
+        WM_COMMAND if hwnd == skin.pane.body => SendMessageW(skin.owner, msg, w, l),
+        WM_SIZE if hwnd == skin.owner && w != SIZE_MINIMIZED as usize => {
+            skin.pane.resize(skin.fonts.borrow().dpi);
+            0
+        }
+        WM_GETMINMAXINFO if hwnd == skin.owner && l != 0 => {
+            let dpi = ui::monitor(hwnd).map_or_else(|| skin.fonts.borrow().dpi, |(_, dpi)| dpi);
+            let limits = &mut *(l as *mut MINMAXINFO);
+            let mut border = RECT::default();
+            AdjustWindowRectExForDpi(
+                &mut border,
+                GetWindowLongW(hwnd, GWL_STYLE) as _,
+                0,
+                0,
+                GetDpiForWindow(hwnd),
+            );
+            let width = SETTINGS_W * dpi / 96 + border.right - border.left;
+            let height = border.bottom - border.top;
+            limits.ptMinTrackSize = POINT {
+                x: width,
+                y: ui::MIN_SETTINGS_H * dpi / 96 + height,
+            };
+            limits.ptMaxTrackSize = POINT {
+                x: width,
+                y: SETTINGS_H * dpi / 96 + height,
+            };
+            0
+        }
+        WM_NCHITTEST if hwnd == skin.owner => match DefSubclassProc(hwnd, msg, w, l) as u32 {
+            HTLEFT | HTRIGHT => HTBORDER as _,
+            HTTOPLEFT | HTTOPRIGHT => HTTOP as _,
+            HTBOTTOMLEFT | HTBOTTOMRIGHT => HTBOTTOM as _,
+            result => result as i32 as isize,
+        },
         WM_ERASEBKGND => 1,
         WM_PAINT => {
             let mut ps = PAINTSTRUCT::default();
@@ -270,7 +349,7 @@ unsafe extern "system" fn subclass(
             SetDCBrushColor(dc, bg);
             GetStockObject(DC_BRUSH) as _
         }
-        WM_SETTINGCHANGE if skin.look.get().scheme == Scheme::System => {
+        WM_SETTINGCHANGE if hwnd == skin.owner && skin.look.get().scheme == Scheme::System => {
             skin.change(hwnd, skin.look.get());
             RedrawWindow(
                 hwnd,
@@ -290,6 +369,7 @@ struct Canvas<'a> {
     rtl: bool,
     colors: Palette,
     fonts: &'a Fonts,
+    corners: &'a RefCell<rounded::Corners>,
 }
 
 impl Canvas<'_> {
@@ -313,10 +393,9 @@ impl Canvas<'_> {
         FillRect(self.dc, &rect, GetStockObject(DC_BRUSH));
     }
     unsafe fn round(&self, rect: RECT, radius: i32, fill: u32, edge: u32) {
-        SetDCBrushColor(self.dc, fill);
-        SetDCPenColor(self.dc, edge);
-        let d = self.px(radius * 2);
-        RoundRect(self.dc, rect.left, rect.top, rect.right, rect.bottom, d, d);
+        self.corners
+            .borrow_mut()
+            .draw(self.dc, rect, self.px(radius), fill, edge);
     }
     unsafe fn line(&self, y: i32) {
         let mut r = self.bounds([INSET, y, EDGE - INSET, 1]);
@@ -379,16 +458,19 @@ impl Canvas<'_> {
             c.line,
         );
     }
-    unsafe fn body(&self, hwnd: HWND, page: Page) {
+    unsafe fn chrome(&self, page: Page, thumb: Option<RECT>) {
         let c = self.colors;
         let f = self.fonts;
         self.fill(self.rect, c.base);
         self.fill(self.bounds([0, 0, NAV_W, SETTINGS_H]), c.rail);
         self.fill(self.bounds([NAV_W - 1, 0, 1, SETTINGS_H]), c.line);
         self.logo(26, 24);
+        let mut version = self.bounds([30, 0, 140, 36]);
+        version.top = self.rect.bottom - self.px(60);
+        version.bottom += version.top;
         self.text(
             concat!("v", env!("CARGO_PKG_VERSION")),
-            self.bounds([30, 444, 140, 36]),
+            version,
             &f.small,
             c.muted,
             DT_LEFT,
@@ -405,11 +487,15 @@ impl Canvas<'_> {
             c.ink,
             DT_LEFT,
         );
-        let h = if page == Page::Appearance {
-            180
-        } else {
-            CARD_H
-        };
+        if let Some(thumb) = thumb {
+            let color = blend(c.muted, c.accent, 55);
+            self.round(thumb, 4, color, color);
+        }
+    }
+    unsafe fn card(&self, hwnd: HWND, page: Page, h: i32) {
+        let c = self.colors;
+        let f = self.fonts;
+        self.fill(self.rect, c.base);
         self.round(
             self.bounds([CONTENT, CARD_TOP, END - CONTENT, h]),
             16,
@@ -470,7 +556,7 @@ impl Canvas<'_> {
                 self.label(tr!(Theme), [INSET, 105, 186, 40]);
                 self.track(108, MODE_W * 3, 34);
                 self.line(170);
-                self.label(tr!(Accent), [INSET, 195, 228, 40]);
+                self.label(tr!(Accent), [INSET, 195, 196, 40]);
             }
             Page::About => {
                 self.logo(INSET, 110);
@@ -608,11 +694,10 @@ impl Canvas<'_> {
                         DT_LEFT,
                     );
                 }
-                let track = if selected { c.accent } else { c.off };
-                let track = if hover {
-                    blend(track, c.ink, 12)
+                let track = if selected {
+                    c.primary(hover, down)
                 } else {
-                    track
+                    c.off
                 };
                 let x = w - 56;
                 let y = (h - 24) / 2;
@@ -634,17 +719,7 @@ impl Canvas<'_> {
                     skin.look.get().scheme as usize == id - MODE
                 };
                 let fill = if active {
-                    blend(
-                        c.accent,
-                        c.on_accent,
-                        if down {
-                            20
-                        } else if hover {
-                            8
-                        } else {
-                            0
-                        },
-                    )
+                    c.primary(hover, down)
                 } else {
                     state(bg)
                 };
@@ -668,10 +743,10 @@ impl Canvas<'_> {
                     DT_CENTER,
                 );
             }
-            74..=77 => {
+            74..=79 => {
                 let value = Appearance::ACCENTS[id - COLOR];
                 let active = skin.look.get().accent == value;
-                let color = Palette::swatch(c.light, value);
+                let (color, ring) = Palette::swatch(c.light, value);
                 let diameter = if down {
                     24
                 } else if hover {
@@ -684,8 +759,8 @@ impl Canvas<'_> {
                     self.round(
                         circle(38),
                         19,
-                        if focus { c.ink } else { color },
-                        if focus { c.ink } else { color },
+                        if focus { c.ink } else { ring },
+                        if focus { c.ink } else { ring },
                     );
                     self.round(circle(34), 17, c.card, c.card);
                 }
@@ -708,7 +783,7 @@ impl Canvas<'_> {
                 if unavailable {
                     let badge = self.bounds([10, h / 2 - 9, 18, 18]);
                     self.round(badge, 9, c.warning, c.warning);
-                    self.text("!", badge, &f.medium, c.on_accent, DT_CENTER);
+                    self.text("!", badge, &f.medium, c.base, DT_CENTER);
                 }
                 let area = if unavailable {
                     self.bounds([32, 0, w - 42, h])
@@ -728,13 +803,7 @@ impl Canvas<'_> {
                 let primary = id == APPLY;
                 let chip = (40..=42).contains(&id);
                 let fill = if primary {
-                    if down {
-                        blend(c.accent, c.on_accent, 16)
-                    } else if hover {
-                        blend(c.accent, c.ink, 14)
-                    } else {
-                        c.accent
-                    }
+                    c.primary(hover, down)
                 } else {
                     state(if chip { c.tint } else { c.button })
                 };
@@ -779,6 +848,65 @@ impl Canvas<'_> {
                         DT_CENTER,
                     );
                 }
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn contrast(a: u32, b: u32) -> f64 {
+        let luminance = |color: u32| {
+            let component = |shift: i32| {
+                let value = f64::from((color >> shift) & 255) / 255.0;
+                if value <= 0.04045 {
+                    value / 12.92
+                } else {
+                    ((value + 0.055) / 1.055).powf(2.4)
+                }
+            };
+            0.2126 * component(0) + 0.7152 * component(8) + 0.0722 * component(16) + 0.05
+        };
+        let (a, b) = (luminance(a), luminance(b));
+        a.max(b) / a.min(b)
+    }
+
+    #[test]
+    fn contrast_in_both_themes() {
+        for scheme in [Scheme::Dark, Scheme::Light] {
+            for accent in Appearance::ACCENTS {
+                let c = Palette::new(Appearance { scheme, accent });
+                let readable = |fg, bg| {
+                    let ratio = contrast(fg, bg);
+                    assert!(
+                        ratio >= 4.5,
+                        "{scheme:?} {accent:?} {fg:06x} on {bg:06x} = {ratio:.2}"
+                    );
+                };
+                for bg in [
+                    c.card,
+                    c.base,
+                    c.rail,
+                    c.button,
+                    c.hover,
+                    c.pressed,
+                    c.tint,
+                    blend(c.tint, c.accent, 9),
+                ] {
+                    readable(c.accent, bg);
+                    readable(c.ink, bg);
+                }
+                for bg in [c.card, c.rail, c.pressed, c.base] {
+                    readable(c.muted, bg);
+                }
+                readable(c.warning, c.base);
+                for (hover, down) in [(false, false), (true, false), (true, true)] {
+                    readable(c.on_accent, c.primary(hover, down));
+                }
+                assert!(contrast(c.solid, c.card) >= 3.);
+                assert!(contrast(c.off, c.card) >= 3.);
             }
         }
     }

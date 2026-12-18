@@ -17,6 +17,21 @@ A violet G doubles as an open capture frame. A white diamond marks the instant o
 
 The palette lives in `src/theme.rs`. Native Windows menus, dialogs, title bars and some control edges follow system styling. Black redaction and yellow highlighting are functional annotation colors.
 
+## Settings accents
+
+Settings uses separate fill and text colors in `src/settings/paint.rs`. The tests check a minimum contrast of 4.5 to 1 for text and checkmarks and 3 to 1 for swatches against the card.
+
+| Accent | Dark fill | Dark text | Light fill | Light text |
+| --- | --- | --- | --- | --- |
+| Glimvo violet | #AE97FF | #BDAAFF | #6E4BCC | #6034B5 |
+| Ocean blue | #83B7F7 | #93C4FF | #2264AE | #164E94 |
+| Teal | #73CBB6 | #82D4C0 | #117364 | #125F55 |
+| Warm amber | #EDB66E | #F4C181 | #98570D | #804908 |
+| Soft rose | #EC99B6 | #F7A4C0 | #AA3965 | #942953 |
+| Deep crimson | #C63851 | #FF98A9 | #A3213B | #911D34 |
+
+Dark mode uses #171420 on solid buttons, except for white on crimson. Light mode uses white on all six fills. System mode follows the Windows app theme.
+
 ## Assets and ownership
 
 - `assets/Glimvo.svg` is the editable reference. `tools/icon.rs` rasterizes the equivalent geometry with 8x8 sampling and emits the PNG and both ICOs. Run `cargo run --example icon` after changing the generator.
