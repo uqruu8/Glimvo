@@ -32,7 +32,9 @@ jobs:
       - name: Clippy
         run: cargo +stable clippy --locked --all-targets -- -D warnings
       - name: Tests
-        run: cargo +stable test --locked
+        env:
+          GLIMVO_CLIPBOARD_TEST: ${{ runner.environment }}
+        run: cargo +stable test --locked -- --show-output
       - name: Release
         env:
           RUSTFLAGS: -C target-feature=+crt-static

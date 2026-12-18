@@ -10,6 +10,7 @@ macro_rules! tr {
     };
 }
 use std::sync::Arc;
+mod clipboard;
 mod editor;
 mod folder;
 mod hotkey;
@@ -582,26 +583,32 @@ impl App {
         }
         let c = self.c.clone();
         let owner = self.hwnd as usize;
-        let ticket = c.copy.then(screen::reserve_copy);
+        let ticket = c.copy.then(clipboard::reserve);
         let generation = self.generation;
         let show = c.toast && self.recording.is_none();
         self.worker(move || {
             let s = image();
-            let copied = ticket.map_or(Ok(()), |id| screen::copy(owner as _, &s, id));
+            let png = ticket.and_then(|_| clipboard::png(&s));
+            let copied = ticket.map_or(Ok(true), |id| {
+                clipboard::copy(owner as _, &s, png.as_deref(), id)
+            });
             let saved = if c.save {
                 c.create(kind, "png")
-                    .and_then(|(f, _)| s.png(f))
+                    .and_then(|(mut f, _)| match png {
+                        Some(bytes) => std::io::Write::write_all(&mut f, &bytes),
+                        None => s.png(f),
+                    })
                     .map_err(|e| tr!(SaveError, e))
             } else {
                 Ok(())
             };
-            let preview = show.then_some(toast::Preview {
+            let preview = (show && matches!(copied, Ok(true))).then_some(toast::Preview {
                 shot: s,
                 kind,
                 generation,
                 directory: c.dir,
             });
-            Completion::Finished(job, saved.and(copied), preview)
+            Completion::Finished(job, saved.and(copied.map(drop)), preview)
         })
     }
     unsafe fn event(&mut self, h: HWND, msg: u32, l: isize) -> Result<(), String> {
@@ -649,12 +656,18 @@ impl App {
                     self.toast = None;
                     match action {
                         0 => {
-                            let ticket = screen::reserve_copy();
+                            let ticket = clipboard::reserve();
                             let owner = self.hwnd as usize;
                             self.worker(move || {
                                 Completion::Finished(
                                     Job::Capture,
-                                    screen::copy(owner as _, &s, ticket),
+                                    clipboard::copy(
+                                        owner as _,
+                                        &s,
+                                        clipboard::png(&s).as_deref(),
+                                        ticket,
+                                    )
+                                    .map(drop),
                                     None,
                                 )
                             })?

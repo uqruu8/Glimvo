@@ -1,9 +1,5 @@
 use super::*;
-use windows_sys::Win32::{
-    Graphics::Dwm::*,
-    Storage::Xps::PrintWindow,
-    System::{DataExchange::*, Memory::*},
-};
+use windows_sys::Win32::{Graphics::Dwm::*, Storage::Xps::PrintWindow};
 pub fn desktop() -> Area {
     unsafe {
         Area {
@@ -441,77 +437,6 @@ pub fn grab(r: Area) -> Result<Shot, String> {
     let mut surface = Surface::new(r.w, r.h)?;
     surface.grab(r)?;
     surface.region(Area { x: 0, y: 0, ..r })
-}
-use std::sync::atomic::{AtomicU64, Ordering};
-static LAST_COPY: AtomicU64 = AtomicU64::new(0);
-pub fn reserve_copy() -> u64 {
-    LAST_COPY.fetch_add(1, Ordering::Relaxed).wrapping_add(1)
-}
-unsafe fn private_formats() -> bool {
-    for name in [
-        windows_sys::w!("CanIncludeInClipboardHistory"),
-        windows_sys::w!("CanUploadToCloudClipboard"),
-    ] {
-        let format = RegisterClipboardFormatW(name);
-        if format == 0 {
-            return false;
-        }
-        let data = GlobalAlloc(GMEM_MOVEABLE | GMEM_ZEROINIT, size_of::<u32>());
-        if data.is_null() {
-            return false;
-        }
-        if SetClipboardData(format, data).is_null() {
-            GlobalFree(data);
-            return false;
-        }
-    }
-    true
-}
-pub fn copy(owner: HWND, s: &Shot, id: u64) -> Result<(), String> {
-    if !s.valid() {
-        return Err(tr!(Canvas).into());
-    }
-    unsafe {
-        let n = size_of::<BITMAPINFOHEADER>();
-        let mem = GlobalAlloc(GMEM_MOVEABLE, n + s.data.len());
-        if mem.is_null() {
-            return Err(last());
-        }
-        let p = GlobalLock(mem).cast::<u8>();
-        if p.is_null() {
-            GlobalFree(mem);
-            return Err(tr!(ClipboardMemory).into());
-        }
-        let mut header = info(s.w, s.h).bmiHeader;
-        header.biHeight = s.h;
-        p.cast::<BITMAPINFOHEADER>().write(header);
-        let stride = s.w as usize * 4;
-        for (i, row) in s.data.chunks_exact(stride).rev().enumerate() {
-            p.add(n + i * stride)
-                .copy_from_nonoverlapping(row.as_ptr(), stride);
-        }
-        GlobalUnlock(mem);
-        for _ in 0..8 {
-            if OpenClipboard(owner) != 0 {
-                if id != LAST_COPY.load(Ordering::Relaxed) {
-                    CloseClipboard();
-                    GlobalFree(mem);
-                    return Ok(());
-                }
-                let ok = EmptyClipboard() != 0
-                    && private_formats()
-                    && !SetClipboardData(8, mem).is_null();
-                CloseClipboard();
-                if ok {
-                    return Ok(());
-                }
-                break;
-            }
-            std::thread::sleep(std::time::Duration::from_millis(8))
-        }
-        GlobalFree(mem);
-        Err(tr!(ClipboardBusy).into())
-    }
 }
 
 #[cfg(test)]
