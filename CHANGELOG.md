@@ -2,11 +2,14 @@
 
 ## Unreleased
 
-## 0.7.0 — 2026-12-18
+## 0.7.0 — 2026-12-19
 
 - Window screenshots and AVI/GIF recordings now request the selected window's own image, even behind other windows. If Windows returns an empty image, Glimvo uses the visible desktop area.
+- Fixed inconsistent image pasting with opaque clipboard formats, a PNG option and longer retries when another app holds the clipboard.
+- The editor presents each frame in one pass. Arrows, boxes, ellipses, freehand strokes and highlights use the same anti-aliased rendering in the preview and the saved PNG.
 - Settings has smoother card edges, switches and selection rings. Choose from six accents, including warm amber and deep crimson, in dark or light mode.
 - Resize Settings vertically. The card scrolls with the mouse wheel, Page Up/Down or the scrollbar while navigation and actions stay in place.
+- English and Arabic guides include direct downloads and screenshots. A separate Linux X11 experiment is available in source only, experimental / untested on real desktop.
 
 ## 0.6.1 — 2026-12-18
 

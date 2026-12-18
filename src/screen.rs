@@ -236,6 +236,9 @@ pub struct Surface {
     h: i32,
 }
 impl Surface {
+    pub fn size(&self) -> (i32, i32) {
+        (self.w, self.h)
+    }
     pub fn new(w: i32, h: i32) -> Result<Self, String> {
         unsafe {
             if pixel_bytes(w, h).is_none() {

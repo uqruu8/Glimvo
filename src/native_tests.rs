@@ -1,6 +1,57 @@
 use super::*;
 
 #[test]
+#[ignore = "measures process-wide resources with other tests stopped"]
+fn editor_resource_cycles() {
+    use windows_sys::Win32::System::Threading::*;
+    unsafe {
+        if GetClassInfoW(
+            GetModuleHandleW(null_mut()),
+            CLASS,
+            &mut WNDCLASSW::default(),
+        ) == 0
+        {
+            setup().unwrap();
+        }
+        let counts = || {
+            [GR_GDIOBJECTS, GR_USEROBJECTS].map(|kind| GetGuiResources(GetCurrentProcess(), kind))
+        };
+        let cycle = || {
+            let shot = Shot {
+                w: 100,
+                h: 100,
+                data: [4, 18, 95, 0].repeat(10000),
+            };
+            let mut editor = editor::Editor::new(shot, "window").unwrap();
+            let hwnd = editor.p.hwnd;
+            SetWindowPos(
+                hwnd,
+                HWND_BOTTOM,
+                -16000,
+                -16000,
+                820,
+                480,
+                SWP_NOACTIVATE | SWP_SHOWWINDOW,
+            );
+            editor.event(WM_SIZE, 0).unwrap();
+            assert_eq!(SendMessageW(hwnd, WM_ERASEBKGND, 0, 0), 1);
+            editor.check_frames();
+            UpdateWindow(hwnd);
+            let open = counts();
+            drop(editor);
+            GdiFlush();
+            (open, counts())
+        };
+        cycle();
+        let initial = cycle();
+        for _ in 0..12 {
+            assert_eq!(cycle(), initial);
+        }
+        println!("GDI/USER editor open/closed across 12 cycles: {initial:?}");
+    }
+}
+
+#[test]
 #[ignore = "briefly overlaps two test windows on an interactive desktop"]
 fn covered_window_surface() {
     use windows_sys::Win32::{
@@ -492,6 +543,7 @@ fn native_controls_and_dib() {
             2240
         );
         let mut ed = editor::Editor::new(shot, "test").unwrap();
+        ed.check_frames();
         ed.exercise();
         preview(&ed.p, "editor");
         let pin = pin::Pin::show(&ed.shot).unwrap();

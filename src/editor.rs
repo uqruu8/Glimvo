@@ -1,6 +1,11 @@
 use super::*;
 use ui::Panel;
+mod buffer;
+mod draw;
 const ARROW: usize = 201;
+const BOX: usize = 202;
+const ELLIPSE: usize = 213;
+const PEN: usize = 214;
 
 const PIXEL: usize = 203;
 const CROP: usize = 204;
@@ -10,7 +15,7 @@ const REDACT: usize = 210;
 const HIGHLIGHT: usize = 211;
 pub const REDO: usize = 212;
 
-fn mark(s: &mut Shot, r: Area, opaque: bool) {
+fn redact(s: &mut Shot, r: Area) {
     let Some(r) = r.clip(Area {
         x: 0,
         y: 0,
@@ -22,18 +27,10 @@ fn mark(s: &mut Shot, r: Area, opaque: bool) {
     for y in r.y..r.y + r.h {
         let i = ((y * s.w + r.x) * 4) as usize;
         let row = &mut s.data[i..i + r.w as usize * 4];
-        if opaque {
-            row.fill(0)
-        } else {
-            for p in row.as_chunks_mut::<4>().0 {
-                p[0] /= 3;
-                p[1] = ((p[1] as u16 * 9) / 10) as u8;
-            }
-        }
+        row.fill(0)
     }
 }
 const LABEL: i32 = 207;
-const COLOR: u32 = theme::ACCENT;
 
 fn pixelate(s: &mut Shot, r: Area) {
     let Some(r) = r.clip(Area {
@@ -67,76 +64,10 @@ fn pixelate(s: &mut Shot, r: Area) {
         }
     }
 }
-unsafe fn draw(dc: HDC, tool: usize, a: Pt, b: Pt, label: &str, width: i32) -> Result<(), String> {
-    let pen = CreatePen(PS_SOLID, width, COLOR);
-    if pen.is_null() {
-        return Err(last());
-    }
-    let old = SelectObject(dc, pen);
-    let brush = SelectObject(dc, GetStockObject(NULL_BRUSH));
-    let mut ok = true;
-    match tool {
-        ARROW => {
-            MoveToEx(dc, a.0, a.1, null_mut());
-            LineTo(dc, b.0, b.1);
-            let angle = ((a.1 - b.1) as f64).atan2((a.0 - b.0) as f64);
-            for t in [angle - 0.48, angle + 0.48] {
-                MoveToEx(dc, b.0, b.1, null_mut());
-                LineTo(
-                    dc,
-                    b.0 + (t.cos() * width as f64 * 5.) as i32,
-                    b.1 + (t.sin() * width as f64 * 5.) as i32,
-                );
-            }
-        }
-        TEXT => {
-            let font = CreateFontW(
-                -width * 8,
-                0,
-                0,
-                0,
-                700,
-                0,
-                0,
-                0,
-                DEFAULT_CHARSET as _,
-                0,
-                0,
-                ANTIALIASED_QUALITY as _,
-                0,
-                windows_sys::w!("Segoe UI"),
-            );
-            if font.is_null() {
-                ok = false;
-            } else {
-                let prev = SelectObject(dc, font);
-                SetTextColor(dc, theme::INK);
-                SetBkColor(dc, theme::SURFACE);
-                let text = wide(label);
-                if i18n::rtl() {
-                    SetTextAlign(dc, TA_RTLREADING);
-                }
-                ok = !prev.is_null()
-                    && TextOutW(dc, a.0, a.1, text.as_ptr(), text.len() as i32 - 1) != 0;
-                SelectObject(dc, prev);
-                DeleteObject(font);
-            }
-        }
-        _ => {
-            let r = Area::between(a, b);
-            Rectangle(dc, r.x, r.y, r.x + r.w, r.y + r.h);
-        }
-    }
-    SelectObject(dc, brush);
-    SelectObject(dc, old);
-    DeleteObject(pen);
-    if ok {
-        Ok(())
-    } else {
-        Err(tr!(DrawFailed).into())
-    }
-}
 pub struct Editor {
+    buffer: buffer::Buffer,
+    renderer: draw::Renderer,
+    stroke: Vec<draw::Point>,
     pub p: Panel,
     pub shot: Arc<Shot>,
     pub kind: &'static str,
@@ -150,28 +81,41 @@ pub struct Editor {
 impl Editor {
     unsafe fn panel() -> Result<Panel, String> {
         let p = Panel::new(tr!(Editor), 904, 616, true)?;
-        for (i, title) in [tr!(Arrow), tr!(Box), tr!(Pixelate), tr!(Crop), tr!(Text)]
-            .iter()
-            .enumerate()
-        {
-            p.button(title, ARROW + i, [10 + i as i32 * 80, 8, 76, 32])?;
+        let mut x = 10;
+        for (id, title, width) in [
+            (ARROW, tr!(Arrow), 74),
+            (BOX, tr!(Box), 66),
+            (ELLIPSE, tr!(Ellipse), 80),
+            (PEN, tr!(Pen), 61),
+            (TEXT, tr!(Text), 68),
+            (HIGHLIGHT, tr!(Highlight), 94),
+            (PIXEL, tr!(Pixelate), 84),
+            (REDACT, tr!(Redact), 86),
+            (CROP, tr!(Crop), 71),
+        ] {
+            p.button(title, id, [x, 8, width, 32])?;
+            x += width + 5;
         }
-        p.button(tr!(Redact), REDACT, [410, 8, 76, 32])?;
-        p.button(tr!(Highlight), HIGHLIGHT, [490, 8, 86, 32])?;
-        p.button(tr!(Undo), UNDO, [580, 8, 73, 32])?;
-        p.button(tr!(Redo), REDO, [657, 8, 77, 32])?;
-        p.button(tr!(Discard), ui::CANCEL, [553, 47, 90, 32])?;
-        p.button(tr!(Done), ui::APPLY, [647, 47, 87, 32])?;
-        p.button(tr!(Pin), 209, [480, 47, 69, 32])?;
-        p.control("STATIC", tr!(TextLabel), 0, 0, [12, 53, 76, 24])?;
+        for (id, title, x, width) in [
+            (UNDO, tr!(Undo), 316, 75),
+            (REDO, tr!(Redo), 396, 78),
+            (209, tr!(Pin), 479, 69),
+            (ui::CANCEL, tr!(Discard), 553, 89),
+            (ui::APPLY, tr!(Done), 647, 87),
+        ] {
+            p.button(title, id, [x, 47, width, 32])?;
+        }
+        p.control("STATIC", tr!(TextLabel), 215, 0, [12, 53, 76, 24])?;
         p.control(
             "EDIT",
             "",
             LABEL as _,
             ES_AUTOHSCROLL as _,
-            [90, 49, 157, 28],
+            [90, 49, 214, 28],
         )?;
-        p.control("STATIC", tr!(ArrowStart), 208, 0, [254, 53, 224, 25])?;
+        p.control("STATIC", tr!(ArrowStart), 208, 0, [12, 53, 292, 25])?;
+        ShowWindow(p.item(215), SW_HIDE);
+        ShowWindow(p.item(LABEL as _), SW_HIDE);
         theme::select(p.hwnd, ARROW, true);
         Ok(p)
     }
@@ -180,6 +124,7 @@ impl Editor {
         p.follow(&self.p);
         p.set(LABEL as _, &self.p.text(LABEL));
         theme::select(p.hwnd, ARROW, false);
+        self.buffer = buffer::Buffer::new(p.hwnd)?;
         self.p = p;
         self.preview = None;
         if show {
@@ -195,8 +140,10 @@ impl Editor {
             return Err(tr!(Canvas).into());
         }
         let p = Self::panel()?;
-        p.show();
-        Ok(Self {
+        let mut editor = Self {
+            buffer: buffer::Buffer::new(p.hwnd)?,
+            renderer: draw::Renderer::new()?,
+            stroke: vec![],
             p,
             shot,
             kind,
@@ -206,7 +153,62 @@ impl Editor {
             tool: ARROW,
             start: None,
             end: (0, 0),
-        })
+        };
+        editor.paint()?;
+        editor.p.show();
+        Ok(editor)
+    }
+    #[cfg(test)]
+    pub unsafe fn check_frames(&mut self) {
+        let f = self.fit();
+        let packed = |x: i32, y: i32| (((f.y + y) << 16) | (f.x + x)) as isize;
+        let mut rect = RECT::default();
+        GetClientRect(self.p.hwnd, &mut rect);
+        let display = screen::Surface::new(rect.right, rect.bottom).unwrap();
+        let hwnd = self.p.hwnd;
+        let frame = || {
+            SendMessageW(hwnd, WM_PRINTCLIENT, display.dc as _, PRF_CLIENT as _);
+            GdiFlush();
+            display.region(f).unwrap()
+        };
+        let original = frame();
+        assert_eq!((original.w, original.h), (100, 100));
+        for tool in [ARROW, BOX, ELLIPSE, HIGHLIGHT, PEN] {
+            self.event(WM_COMMAND, tool as _).unwrap();
+            self.event(WM_LBUTTONDOWN, packed(9, 11)).unwrap();
+            self.event(WM_MOUSEMOVE, packed(41, 53)).unwrap();
+            self.event(WM_MOUSEMOVE, packed(83, 67)).unwrap();
+            let preview = frame();
+            self.event(WM_LBUTTONUP, packed(83, 67)).unwrap();
+            let committed = frame();
+            let colors = |s: &Shot| {
+                s.data
+                    .as_chunks::<4>()
+                    .0
+                    .iter()
+                    .map(|p| [p[2], p[1], p[0]])
+                    .collect::<Vec<_>>()
+            };
+            let pixels = colors(&committed);
+            assert!(
+                colors(&preview) == pixels,
+                "preview and commit differ for {tool}"
+            );
+            let shades: std::collections::HashSet<_> = pixels.iter().collect();
+            assert!(shades.len() > 2, "no partial edge pixels for {tool}");
+            let png = clipboard::png(&self.shot).unwrap();
+            let mut decoder = png::Decoder::new(std::io::Cursor::new(png))
+                .read_info()
+                .unwrap();
+            let mut decoded = vec![0; pixels.len() * 3];
+            decoder.next_frame(&mut decoded).unwrap();
+            assert!(
+                decoded == pixels.as_flattened(),
+                "export differs for {tool}"
+            );
+            self.event(WM_COMMAND, UNDO as _).unwrap();
+            assert_eq!(colors(&frame()), colors(&original));
+        }
     }
     #[cfg(test)]
     pub unsafe fn exercise(&mut self) {
@@ -214,14 +216,14 @@ impl Editor {
         let old = self.shot.data.clone();
         self.start = Some((f.x + 1, f.y + 1));
         self.end = (f.x + 45, f.y + 34);
-        self.paint();
+        self.paint().unwrap();
         assert!(self.drawing());
         assert!(self.cancel_drag());
         assert!(!self.drawing());
         assert!(self.preview.is_none());
         assert_eq!(old, self.shot.data);
         SetWindowTextW(GetDlgItem(self.p.hwnd, LABEL), windows_sys::w!("أهلاً"));
-        for tool in [ARROW, ARROW + 1, CROP, TEXT, HIGHLIGHT] {
+        for tool in [ARROW, BOX, ELLIPSE, PEN, CROP, TEXT, HIGHLIGHT] {
             self.event(WM_COMMAND, tool as _).unwrap();
             self.commit((f.x + 5, f.y + 5), (f.x + 60, f.y + 60))
                 .unwrap();
@@ -262,26 +264,33 @@ impl Editor {
             h,
         }
     }
-    unsafe fn paint(&mut self) {
-        let dc = GetDC(self.p.hwnd);
-        if dc.is_null() {
-            return;
-        }
+    unsafe fn paint(&mut self) -> Result<(), String> {
         let mut rect = RECT::default();
         GetClientRect(self.p.hwnd, &mut rect);
-        rect.top = ui::TOP * self.p.scale / 96;
+        if rect.right <= 0 || rect.bottom <= 0 {
+            return Ok(());
+        }
+        let dc = self.buffer.begin(rect)?;
+        let top = ui::TOP * self.p.scale / 96;
+        SetDCBrushColor(dc, theme::BASE);
+        FillRect(
+            dc,
+            &RECT {
+                bottom: top,
+                ..rect
+            },
+            GetStockObject(DC_BRUSH),
+        );
+        rect.top = top;
         SetDCBrushColor(dc, theme::SURFACE);
         FillRect(dc, &rect, GetStockObject(DC_BRUSH));
         let f = self.fit();
         let s = &self.shot;
-        if self.start.is_none() {
-            self.preview = None
-        }
-        let render = |dc: HDC, x: i32, y: i32| {
-            SetStretchBltMode(dc, HALFTONE);
-            SetBrushOrgEx(dc, 0, 0, null_mut());
+        let render = |dst: HDC, x, y| {
+            SetStretchBltMode(dst, HALFTONE);
+            SetBrushOrgEx(dst, 0, 0, null_mut());
             StretchDIBits(
-                dc,
+                dst,
                 x,
                 y,
                 f.w,
@@ -294,29 +303,50 @@ impl Editor {
                 &screen::info(s.w, s.h),
                 DIB_RGB_COLORS,
                 SRCCOPY,
-            );
+            )
         };
-        if self.start.is_some()
-            && self.preview.is_none()
-            && let Ok(buf) = screen::Surface::new(f.w, f.h)
-        {
-            render(buf.dc, 0, 0);
-            self.preview = Some(buf);
+        if self.start.is_none() {
+            self.preview = None;
+        } else if self.preview.as_ref().is_none_or(|p| p.size() != (f.w, f.h)) {
+            self.preview = screen::Surface::new(f.w, f.h)
+                .ok()
+                .filter(|p| render(p.dc, 0, 0) > 0);
         }
         if let Some(buf) = &self.preview {
-            BitBlt(dc, f.x, f.y, f.w, f.h, buf.dc, 0, 0, SRCCOPY);
-        } else {
-            render(dc, f.x, f.y)
+            if BitBlt(dc, f.x, f.y, f.w, f.h, buf.dc, 0, 0, SRCCOPY) == 0 {
+                return Err(tr!(Canvas).into());
+            }
+        } else if render(dc, f.x, f.y) <= 0 {
+            return Err(tr!(Canvas).into());
         }
         if let Some(a) = self.start {
-            let label = if self.tool == TEXT {
-                self.p.text(LABEL)
-            } else {
-                String::new()
-            };
-            let _ = draw(dc, self.tool, a, self.end, &label, 3);
+            let saved = SaveDC(dc);
+            if saved == 0 {
+                return Err(last());
+            }
+            IntersectClipRect(dc, f.x, f.y, f.x + f.w, f.y + f.h);
+            let result = self.draw(dc, a, self.end, 3);
+            RestoreDC(dc, saved);
+            result?;
         }
-        ReleaseDC(self.p.hwnd, dc);
+        InvalidateRect(self.p.hwnd, null_mut(), 0);
+        Ok(())
+    }
+    unsafe fn draw(&self, dc: HDC, a: Pt, b: Pt, width: i32) -> Result<(), String> {
+        if self.tool == TEXT {
+            draw::text(dc, a, &self.p.text(LABEL), width)
+        } else {
+            self.renderer
+                .shape(dc, self.tool, a, b, &self.stroke, width)
+        }
+    }
+    fn extend_stroke(&mut self, p: Pt) {
+        if self.tool == PEN
+            && self.stroke.len() < 16384
+            && self.stroke.last().is_none_or(|prev| (prev.X, prev.Y) != p)
+        {
+            self.stroke.push(draw::Point { X: p.0, Y: p.1 });
+        }
     }
     unsafe fn commit(&mut self, a: Pt, b: Pt) -> Result<(), String> {
         let f = self.fit();
@@ -333,7 +363,7 @@ impl Editor {
         let bottom = fractional(a.1.max(b.1) - f.y, self.shot.h, f.h);
         let (a, b) = (coord(a), coord(b));
         let r = Area::between(a, b);
-        if self.tool != TEXT && self.tool != ARROW && (r.w == 0 || r.h == 0) {
+        if !matches!(self.tool, TEXT | ARROW | PEN) && (r.w == 0 || r.h == 0) {
             return Ok(());
         }
         if self.tool == REDACT {
@@ -343,10 +373,10 @@ impl Editor {
                 ..r
             };
             if let Some(shot) = Arc::get_mut(&mut self.shot) {
-                mark(shot, area, true);
+                redact(shot, area);
             } else {
                 let mut shot = self.shot.duplicate()?;
-                mark(&mut shot, area, true);
+                redact(&mut shot, area);
                 self.shot = Arc::new(shot);
             }
             self.preview = None;
@@ -355,11 +385,6 @@ impl Editor {
             return Ok(());
         }
         let next = match self.tool {
-            HIGHLIGHT => {
-                let mut next = self.shot.duplicate()?;
-                mark(&mut next, r, false);
-                next
-            }
             CROP => self.shot.crop(r).ok_or(tr!(InvalidCrop))?,
             PIXEL => {
                 let mut next = self.shot.duplicate()?;
@@ -367,20 +392,15 @@ impl Editor {
                 next
             }
             _ => {
-                let label = self.p.text(LABEL);
-                if self.tool == TEXT && label.trim().is_empty() {
+                if self.tool == TEXT && self.p.text(LABEL).trim().is_empty() {
                     return Err(tr!(EnterLabel).into());
                 }
                 let mut surf = screen::Surface::new(self.shot.w, self.shot.h)?;
                 surf.load(&self.shot)?;
-                draw(
-                    surf.dc,
-                    self.tool,
-                    a,
-                    b,
-                    &label,
-                    (3 * self.shot.w / f.w).clamp(3, 32),
-                )?;
+                for point in &mut self.stroke {
+                    (point.X, point.Y) = coord((point.X, point.Y));
+                }
+                self.draw(surf.dc, a, b, (3 * self.shot.w / f.w).clamp(3, 32))?;
                 GdiFlush();
                 surf.region(Area {
                     x: 0,
@@ -411,7 +431,8 @@ impl Editor {
             ReleaseCapture();
         }
         self.preview = None;
-        self.paint();
+        self.stroke.clear();
+        let _ = self.paint();
         true
     }
     pub unsafe fn event(&mut self, msg: u32, l: isize) -> Result<(), String> {
@@ -420,29 +441,35 @@ impl Editor {
         let bounded = (pt.0.clamp(f.x, f.x + f.w), pt.1.clamp(f.y, f.y + f.h));
         match msg {
             WM_COMMAND => match l as usize {
-                ARROW..=TEXT => {
+                ARROW..=TEXT | REDACT | HIGHLIGHT | ELLIPSE | PEN => {
                     theme::select(self.p.hwnd, self.tool, false);
                     self.tool = l as usize;
                     theme::select(self.p.hwnd, self.tool, true);
-                    let label = [
-                        tr!(ArrowHint),
-                        tr!(BoxHint),
-                        tr!(PixelHint),
-                        tr!(CropHint),
-                        tr!(TextHint),
-                    ][self.tool - ARROW];
-                    SetWindowTextW(GetDlgItem(self.p.hwnd, 208), wide(label).as_ptr());
-                }
-                REDACT | HIGHLIGHT => {
-                    theme::select(self.p.hwnd, self.tool, false);
-                    self.tool = l as usize;
-                    theme::select(self.p.hwnd, self.tool, true);
-                    let label = if self.tool == REDACT {
-                        tr!(RedactHint)
-                    } else {
-                        tr!(HighlightHint)
+                    let label = match self.tool {
+                        ARROW => tr!(ArrowHint),
+                        BOX => tr!(BoxHint),
+                        PIXEL => tr!(PixelHint),
+                        CROP => tr!(CropHint),
+                        TEXT => tr!(TextHint),
+                        REDACT => tr!(RedactHint),
+                        ELLIPSE => tr!(EllipseHint),
+                        PEN => tr!(PenHint),
+                        _ => tr!(HighlightHint),
                     };
-                    SetWindowTextW(GetDlgItem(self.p.hwnd, 208), wide(label).as_ptr());
+                    self.p.set(208, label);
+                    for id in [LABEL as usize, 215, 208] {
+                        ShowWindow(
+                            self.p.item(id),
+                            if (id != 208) == (self.tool == TEXT) {
+                                SW_SHOWNA
+                            } else {
+                                SW_HIDE
+                            },
+                        );
+                    }
+                    if self.tool == TEXT && !cfg!(test) {
+                        SetFocus(self.p.item(LABEL as _));
+                    }
                 }
                 REDO => {
                     if let Some(next) = self.redo.pop() {
@@ -464,24 +491,31 @@ impl Editor {
                 SetFocus(self.p.hwnd);
                 self.start = Some(pt);
                 self.end = pt;
+                self.stroke.clear();
+                self.extend_stroke(pt);
                 SetCapture(self.p.hwnd);
             }
-            WM_MOUSEMOVE if self.start.is_some() => self.end = bounded,
+            WM_MOUSEMOVE if self.start.is_some() => {
+                if self.end == bounded {
+                    return Ok(());
+                }
+                self.end = bounded;
+                self.extend_stroke(bounded);
+            }
             WM_LBUTTONUP => {
                 ReleaseCapture();
-                if let Some(a) = self.start.take()
-                    && let Err(e) = self.commit(a, bounded)
-                {
-                    self.paint();
-                    return Err(e);
+                if let Some(a) = self.start.take() {
+                    self.extend_stroke(bounded);
+                    let result = self.commit(a, bounded);
+                    self.stroke.clear();
+                    self.paint()?;
+                    return result;
                 }
             }
-            WM_PAINT => {}
             WM_SIZE => self.preview = None,
             _ => return Ok(()),
         }
-        self.paint();
-        Ok(())
+        self.paint()
     }
 }
 #[cfg(test)]
@@ -494,7 +528,7 @@ mod tests {
             h: 2,
             data: vec![245; 24],
         };
-        mark(&mut s, Area::between((1, 1), (8, 4)), true);
+        redact(&mut s, Area::between((1, 1), (8, 4)));
         assert_eq!(&s.data[..16], &[245; 16]);
         assert_eq!(&s.data[16..], &[0; 8]);
     }
@@ -505,7 +539,7 @@ mod tests {
             h: 1,
             data: vec![65, 91, 88, 255, 90, 25, 14, 255],
         };
-        mark(&mut s, Area::between((2, 1), (0, 0)), true);
+        redact(&mut s, Area::between((2, 1), (0, 0)));
         let mut bytes = vec![];
         s.png(&mut bytes).unwrap();
         let mut decoder = png::Decoder::new(std::io::Cursor::new(bytes))
