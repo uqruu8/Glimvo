@@ -1,0 +1,2 @@
+en=English=ltr
+ar=العربية=rtl

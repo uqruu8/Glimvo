@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="256" height="256">
+  <title>Glimvo</title>
+  <rect width="32" height="32" rx="7" fill="#171420"/>
+  <path fill="#AE97FF" d="M17 5H12a7 7 0 0 0-7 7v8a7 7 0 0 0 7 7h8a7 7 0 0 0 7-7v-5H15v5h7a2 2 0 0 1-2 2h-8a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2h5Z"/>
+  <path fill="#F7F5FF" d="M24 3l5 5-5 5-5-5Z"/>
+</svg>

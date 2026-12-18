@@ -1,0 +1,306 @@
+use super::*;
+pub const APPLY: usize = 101;
+pub const CANCEL: usize = 102;
+pub const TOP: i32 = 88;
+pub const FIRST: usize = 50;
+pub const RESET: usize = 55;
+pub const BROWSE: usize = 32;
+pub const OPEN: usize = 33;
+pub const CHIPS: [&str; 3] = ["{date}", "{time}", "{kind}"];
+pub const SETTINGS_W: i32 = 792;
+pub const SETTINGS_H: i32 = 504;
+
+pub fn scaled([x, y, w, h]: [i32; 4], dpi: i32) -> [i32; 4] {
+    let px = |n: i32| n * dpi / 96;
+    [px(x), px(y), px(x + w) - px(x), px(y + h) - px(y)]
+}
+
+pub struct Panel {
+    pub hwnd: HWND,
+    font: HFONT,
+    pub scale: i32,
+    layout_width: i32,
+    controls: std::cell::RefCell<Vec<(HWND, [i32; 4])>>,
+}
+impl Drop for Panel {
+    fn drop(&mut self) {
+        unsafe {
+            DestroyWindow(self.hwnd);
+            DeleteObject(self.font);
+        }
+    }
+}
+impl Panel {
+    pub unsafe fn new(title: &str, w: i32, h: i32, resize: bool) -> Result<Self, String> {
+        let mut work = RECT::default();
+        SystemParametersInfoW(SPI_GETWORKAREA, 0, (&raw mut work).cast(), 0);
+        let room_x = (work.right - work.left - 24).max(1);
+        let room_y = (work.bottom - work.top - 58).max(1);
+        let dpi = (GetDpiForSystem() as i32)
+            .min(room_x * 96 / if resize { 750 } else { w })
+            .min(room_y * 96 / if resize { 300 } else { h })
+            .max(64);
+        let style = if resize {
+            WS_OVERLAPPEDWINDOW
+        } else {
+            WS_CAPTION | WS_SYSMENU
+        };
+        let mut bounds = RECT {
+            right: w * dpi / 96,
+            bottom: h * dpi / 96,
+            ..Default::default()
+        };
+        AdjustWindowRectExForDpi(&mut bounds, style, 0, 0, dpi as _);
+        let width = (bounds.right - bounds.left).min(work.right - work.left);
+        let height = (bounds.bottom - bounds.top).min(work.bottom - work.top);
+        let hwnd = window(
+            title,
+            style | WS_CLIPCHILDREN,
+            0,
+            Area {
+                x: work.left + (work.right - work.left - width) / 2,
+                y: work.top + (work.bottom - work.top - height) / 2,
+                w: width,
+                h: height,
+            },
+        )?;
+        let font = Self::font(dpi);
+        if font.is_null() {
+            DestroyWindow(hwnd);
+            return Err(tr!(Font).into());
+        }
+        theme::titlebar(hwnd);
+        Ok(Self {
+            hwnd,
+            font,
+            scale: dpi,
+            layout_width: if resize { 744 } else { w },
+            controls: Default::default(),
+        })
+    }
+    pub unsafe fn font(dpi: i32) -> HFONT {
+        CreateFontW(
+            -15 * dpi / 96,
+            0,
+            0,
+            0,
+            400,
+            0,
+            0,
+            0,
+            DEFAULT_CHARSET.into(),
+            0,
+            0,
+            CLEARTYPE_QUALITY.into(),
+            0,
+            windows_sys::w!("Segoe UI"),
+        )
+    }
+    pub unsafe fn rescale(&mut self, dpi: i32) -> Result<(), String> {
+        if dpi == self.scale || !(64..=768).contains(&dpi) {
+            return Ok(());
+        }
+        let font = Self::font(dpi);
+        if font.is_null() {
+            return Err(tr!(ResizeFont).into());
+        }
+        for &(h, rect) in self.controls.get_mut().iter() {
+            let [x, y, w, height] = scaled(rect, dpi);
+            SendMessageW(h, WM_SETFONT, font as usize, 0);
+            MoveWindow(h, x, y, w, height, 1);
+        }
+        DeleteObject(self.font);
+        self.font = font;
+        self.scale = dpi;
+        InvalidateRect(self.hwnd, null_mut(), 1);
+        Ok(())
+    }
+    pub unsafe fn monitor_changed(&mut self) -> Result<(), String> {
+        let dpi = GetDpiForWindow(self.hwnd) as i32;
+        let mut info = MONITORINFO {
+            cbSize: size_of::<MONITORINFO>() as _,
+            ..Default::default()
+        };
+        let mut r = RECT::default();
+        if GetMonitorInfoW(
+            MonitorFromWindow(self.hwnd, MONITOR_DEFAULTTONEAREST),
+            &mut info,
+        ) == 0
+            || GetWindowRect(self.hwnd, &mut r) == 0
+        {
+            return Ok(());
+        }
+        let work = info.rcWork;
+        let (w, h) = (work.right - work.left, work.bottom - work.top);
+        let editor = GetWindowLongW(self.hwnd, GWL_STYLE) as u32 & WS_THICKFRAME != 0;
+        let dpi = dpi
+            .min((w - 24) * 96 / if editor { 750 } else { SETTINGS_W })
+            .min((h - 58) * 96 / if editor { 300 } else { SETTINGS_H })
+            .max(64);
+        if self.scale == dpi {
+            return Ok(());
+        }
+        let mut client = RECT::default();
+        GetClientRect(self.hwnd, &mut client);
+        let mut bounds = RECT {
+            right: if editor {
+                (client.right * 96 / self.scale).max(750)
+            } else {
+                SETTINGS_W
+            } * dpi
+                / 96,
+            bottom: if editor {
+                (client.bottom * 96 / self.scale).max(300)
+            } else {
+                SETTINGS_H
+            } * dpi
+                / 96,
+            ..Default::default()
+        };
+        AdjustWindowRectExForDpi(
+            &mut bounds,
+            GetWindowLongW(self.hwnd, GWL_STYLE) as _,
+            0,
+            0,
+            GetDpiForWindow(self.hwnd),
+        );
+        let width = (bounds.right - bounds.left).min(w);
+        let height = (bounds.bottom - bounds.top).min(h);
+        self.rescale(dpi)?;
+        if IsZoomed(self.hwnd) == 0 && IsIconic(self.hwnd) == 0 {
+            MoveWindow(
+                self.hwnd,
+                r.left.clamp(work.left, work.right - width),
+                r.top.clamp(work.top, work.bottom - height),
+                width,
+                height,
+                1,
+            );
+        }
+        Ok(())
+    }
+    pub unsafe fn show(&self) {
+        if cfg!(test) {
+            return;
+        }
+        ShowWindow(self.hwnd, SW_SHOW);
+        SetForegroundWindow(self.hwnd);
+    }
+    pub unsafe fn control(
+        &self,
+        class: &str,
+        label: &str,
+        id: usize,
+        flags: u32,
+        rect: [i32; 4],
+    ) -> Result<HWND, String> {
+        let mut rect = rect;
+        let mut flags = if class == "BUTTON" && flags == 0 {
+            BS_OWNERDRAW as _
+        } else {
+            flags
+        };
+        let rtl = i18n::rtl();
+        if rtl {
+            rect[0] = self.layout_width - rect[0] - rect[2];
+            if class == "STATIC" {
+                flags |= 2;
+            }
+
+            if class == "EDIT" && id == 207 {
+                flags |= ES_RIGHT as u32
+            }
+        }
+        let [x, y, w, h] = scaled(rect, self.scale);
+        let mut ex = if class == "EDIT" && id == 207 {
+            WS_EX_CLIENTEDGE
+        } else {
+            0
+        };
+        if rtl
+            && (!matches!(class, "EDIT" | "COMBOBOX") || id == 207)
+            && !matches!(id,40..=43|50..=54|80..=83)
+        {
+            ex |= WS_EX_RTLREADING
+        }
+        let style = WS_VISIBLE | WS_CHILD | flags | if class == "STATIC" { 0 } else { WS_TABSTOP };
+        let child = CreateWindowExW(
+            ex,
+            wide(class).as_ptr(),
+            wide(label).as_ptr(),
+            style,
+            x,
+            y,
+            w,
+            h,
+            self.hwnd,
+            id as _,
+            GetModuleHandleW(null_mut()),
+            null_mut(),
+        );
+        if child.is_null() {
+            return Err(last());
+        }
+        self.controls.borrow_mut().push((child, rect));
+        if class == "BUTTON" {
+            theme::watch(child);
+        } else if class == "EDIT" {
+            let limit = match id {
+                11 => 8192,
+                12 => 1024,
+                _ => 512,
+            };
+            SendMessageW(
+                child,
+                windows_sys::Win32::UI::Controls::EM_SETLIMITTEXT,
+                limit,
+                0,
+            );
+        }
+        SendMessageW(child, WM_SETFONT, self.font as usize, 1);
+        Ok(child)
+    }
+    pub unsafe fn button(&self, label: &str, id: usize, r: [i32; 4]) -> Result<(), String> {
+        self.control("BUTTON", label, id, 0, r)?;
+        Ok(())
+    }
+    pub unsafe fn text(&self, id: i32) -> String {
+        let h = GetDlgItem(self.hwnd, id);
+        let mut data = vec![0u16; GetWindowTextLengthW(h).clamp(0, 8193) as usize + 1];
+        let n = GetWindowTextW(h, data.as_mut_ptr(), data.len() as i32);
+        String::from_utf16_lossy(&data[..n as usize])
+    }
+    pub unsafe fn set(&self, id: usize, text: &str) {
+        SetWindowTextW(GetDlgItem(self.hwnd, id as _), wide(text).as_ptr());
+    }
+    pub unsafe fn show_controls(&self, visible: impl Fn(usize) -> bool) {
+        for &(h, _) in self.controls.borrow().iter() {
+            let show = visible(GetDlgCtrlID(h) as usize);
+            if show != (GetWindowLongW(h, GWL_STYLE) as u32 & WS_VISIBLE != 0) {
+                ShowWindow(h, if show { SW_SHOWNA } else { SW_HIDE });
+            }
+        }
+    }
+    pub unsafe fn follow(&self, other: &Self) {
+        let mut r = RECT::default();
+        GetWindowRect(other.hwnd, &mut r);
+        SetWindowPos(
+            self.hwnd,
+            null_mut(),
+            r.left,
+            r.top,
+            r.right - r.left,
+            r.bottom - r.top,
+            SWP_NOZORDER | SWP_NOACTIVATE,
+        );
+    }
+}
+pub fn apply(new: &Config) -> Result<(), String> {
+    if new.save {
+        folder::ensure(&new.dir)?
+    }
+    persist(new)
+}
+pub fn persist(new: &Config) -> Result<(), String> {
+    new.write(&settings_path()).map_err(|e| tr!(WriteFailed, e))
+}

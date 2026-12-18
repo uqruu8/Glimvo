@@ -1,0 +1,31 @@
+101 ICON "assets/Glimvo.ico"
+102 ICON "assets/recording.ico"
+
+1 VERSIONINFO
+FILEVERSION @VERSION_TUPLE@
+PRODUCTVERSION @VERSION_TUPLE@
+FILEFLAGSMASK 0x3fL
+FILEFLAGS 0
+FILEOS 0x40004L
+FILETYPE 0x1L
+FILESUBTYPE 0
+BEGIN
+ BLOCK "StringFileInfo"
+ BEGIN
+  BLOCK "040904B0"
+  BEGIN
+   VALUE "CompanyName", "uqruu8\0"
+   VALUE "FileDescription", "Glimvo\0"
+   VALUE "FileVersion", "@VERSION@\0"
+   VALUE "InternalName", "Glimvo\0"
+   VALUE "LegalCopyright", "Copyright (c) 2026 uqruu8\0"
+   VALUE "OriginalFilename", "Glimvo.exe\0"
+   VALUE "ProductName", "Glimvo\0"
+   VALUE "ProductVersion", "@VERSION@\0"
+  END
+ END
+ BLOCK "VarFileInfo"
+ BEGIN
+  VALUE "Translation", 0x409, 1200
+ END
+END

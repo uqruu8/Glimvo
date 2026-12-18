@@ -1,0 +1,629 @@
+use std::{
+    fs::{File, OpenOptions},
+    io,
+    path::{Path, PathBuf},
+};
+use windows_sys::Win32::{Foundation::SYSTEMTIME, System::SystemInformation::GetLocalTime};
+
+#[derive(Default, Clone, Copy, Debug, PartialEq)]
+pub struct Area {
+    pub x: i32,
+    pub y: i32,
+    pub w: i32,
+    pub h: i32,
+}
+pub type Pt = (i32, i32);
+impl Area {
+    pub fn between(a: Pt, b: Pt) -> Self {
+        Self {
+            x: a.0.min(b.0),
+            y: a.1.min(b.1),
+            w: a.0.abs_diff(b.0).min(i32::MAX as u32) as i32,
+            h: a.1.abs_diff(b.1).min(i32::MAX as u32) as i32,
+        }
+    }
+    pub fn clip(self, r: Self) -> Option<Self> {
+        let x = self.x.max(r.x);
+        let y = self.y.max(r.y);
+        let overlap = |a: i32, len: i32, b: i32, other: i32| {
+            i32::try_from(
+                (i64::from(a) + i64::from(len)).min(i64::from(b) + i64::from(other))
+                    - i64::from(a.max(b)),
+            )
+            .ok()
+        };
+        let w = overlap(self.x, self.w, r.x, r.w)?;
+        let h = overlap(self.y, self.h, r.y, r.h)?;
+        (w > 0 && h > 0).then_some(Self { x, y, w, h })
+    }
+}
+pub struct Shot {
+    pub w: i32,
+    pub h: i32,
+    pub data: Vec<u8>,
+}
+pub fn pixel_bytes(w: i32, h: i32) -> Option<usize> {
+    if !(1..=32767).contains(&w) || !(1..=32767).contains(&h) {
+        return None;
+    }
+    let pixels = (w as usize).checked_mul(h as usize)?;
+    (pixels <= 64_000_000).then_some(pixels * 4)
+}
+pub fn pixel_buffer(w: i32, h: i32) -> Result<Vec<u8>, String> {
+    let mut data = Vec::new();
+    data.try_reserve_exact(pixel_bytes(w, h).ok_or(tr!(TooLarge))?)
+        .map_err(|_| tr!(Memory))?;
+    Ok(data)
+}
+impl Shot {
+    pub fn valid(&self) -> bool {
+        pixel_bytes(self.w, self.h) == Some(self.data.len())
+    }
+    pub fn duplicate(&self) -> Result<Self, String> {
+        if !self.valid() {
+            return Err(tr!(Canvas).into());
+        }
+        let mut data = pixel_buffer(self.w, self.h)?;
+        data.extend_from_slice(&self.data);
+        Ok(Self {
+            w: self.w,
+            h: self.h,
+            data,
+        })
+    }
+    pub fn crop(&self, r: Area) -> Option<Self> {
+        if !self.valid() {
+            return None;
+        }
+        let r = r.clip(Area {
+            w: self.w,
+            h: self.h,
+            ..Default::default()
+        })?;
+        let mut data = pixel_buffer(r.w, r.h).ok()?;
+        for y in r.y..r.y + r.h {
+            let i = ((y * self.w + r.x) * 4) as usize;
+            data.extend_from_slice(&self.data[i..i + r.w as usize * 4]);
+        }
+        Some(Self {
+            w: r.w,
+            h: r.h,
+            data,
+        })
+    }
+    pub fn png(&self, file: impl std::io::Write) -> io::Result<()> {
+        if !self.valid() {
+            return Err(io::Error::other(tr!(Canvas)));
+        }
+        let mut out = std::io::BufWriter::new(file);
+        let mut enc = png::Encoder::new(&mut out, self.w as _, self.h as _);
+        enc.set_color(png::ColorType::Rgb);
+        enc.set_compression(png::Compression::Fast);
+        let mut writer = enc.write_header()?;
+        let mut stream = writer.stream_writer_with_size(64 * 1024)?;
+        let mut rgb = Vec::with_capacity(self.w as usize * 3);
+        for row in self.data.chunks_exact(self.w as usize * 4) {
+            rgb.clear();
+            for p in row.as_chunks::<4>().0 {
+                rgb.extend_from_slice(&[p[2], p[1], p[0]])
+            }
+            std::io::Write::write_all(&mut stream, &rgb)?;
+        }
+        stream.finish()?;
+        writer.finish()?;
+        std::io::Write::flush(&mut out)
+    }
+}
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Scheme {
+    #[default]
+    Dark,
+    Light,
+    System,
+}
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Accent {
+    #[default]
+    Violet,
+    Blue,
+    Mint,
+    Rose,
+}
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Appearance {
+    pub scheme: Scheme,
+    pub accent: Accent,
+}
+impl Appearance {
+    pub const SCHEMES: [Scheme; 3] = [Scheme::Dark, Scheme::Light, Scheme::System];
+    pub const ACCENTS: [Accent; 4] = [Accent::Violet, Accent::Blue, Accent::Mint, Accent::Rose];
+    const MODES: [&'static str; 3] = ["dark", "light", "system"];
+    const COLORS: [&'static str; 4] = ["violet", "blue", "mint", "rose"];
+
+    fn parse(line: &str) -> Option<Self> {
+        if line.is_empty() {
+            return Some(Self::default());
+        }
+        let (mode, color) = line.strip_prefix("appearance=")?.split_once(',')?;
+        Some(Self {
+            scheme: Self::SCHEMES[Self::MODES.iter().position(|s| *s == mode)?],
+            accent: Self::ACCENTS[Self::COLORS.iter().position(|s| *s == color)?],
+        })
+    }
+    fn append(self, text: &mut String) {
+        if self != Self::default() {
+            text.push_str("appearance=");
+            text.push_str(Self::MODES[self.scheme as usize]);
+            text.push(',');
+            text.push_str(Self::COLORS[self.accent as usize]);
+            text.push('\n');
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Config {
+    pub dir: PathBuf,
+    pub pattern: String,
+    pub copy: bool,
+    pub save: bool,
+    pub toast: bool,
+    pub edit: bool,
+    pub keys: String,
+    pub language: String,
+    pub appearance: Appearance,
+}
+impl Default for Config {
+    fn default() -> Self {
+        Self {
+            dir: std::env::var_os("USERPROFILE")
+                .map(PathBuf::from)
+                .unwrap_or_default()
+                .join("Pictures")
+                .join("Glimvo"),
+            pattern: "{date}_{time}_{kind}".into(),
+            copy: true,
+            save: true,
+            toast: true,
+            edit: false,
+            keys: crate::hotkey::DEFAULTS.into(),
+            language: "en".into(),
+            appearance: Appearance::default(),
+        }
+    }
+}
+pub fn now() -> SYSTEMTIME {
+    unsafe {
+        let mut t = SYSTEMTIME::default();
+        GetLocalTime(&mut t);
+        t
+    }
+}
+pub fn preview(pattern: &str, t: SYSTEMTIME) -> Result<String, String> {
+    stem(pattern, "region", t).map(|s| format!("{s}.png"))
+}
+const MAX_SETTINGS: u64 = 16 * 1024;
+
+fn settings_file(path: &Path, write: bool) -> io::Result<File> {
+    use std::os::windows::{fs::OpenOptionsExt, io::AsRawHandle};
+    use windows_sys::Win32::Storage::FileSystem::*;
+
+    let file = OpenOptions::new()
+        .read(!write)
+        .write(write)
+        .create(write)
+        .truncate(false)
+        .share_mode(FILE_SHARE_READ)
+        .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT)
+        .open(path)?;
+    let mut info = BY_HANDLE_FILE_INFORMATION::default();
+    if unsafe { GetFileInformationByHandle(file.as_raw_handle(), &mut info) } == 0 {
+        return Err(io::Error::last_os_error());
+    }
+    if info.dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT) != 0
+        || info.nNumberOfLinks != 1
+    {
+        return Err(io::Error::other(tr!(InvalidSettings)));
+    }
+    Ok(file)
+}
+
+fn valid_component(name: &str) -> bool {
+    let first = name
+        .split('.')
+        .next()
+        .unwrap_or_default()
+        .trim()
+        .to_ascii_uppercase();
+    let port = first
+        .strip_prefix("COM")
+        .or_else(|| first.strip_prefix("LPT"));
+    !name.trim().is_empty()
+        && name.encode_utf16().count() <= 255
+        && !name.contains(['<', '>', ':', '"', '/', '\\', '|', '?', '*'])
+        && !name
+            .chars()
+            .any(|c| c.is_control() || matches!(c,'\u{202a}'..='\u{202e}'|'\u{2066}'..='\u{2069}'))
+        && !name.ends_with([' ', '.'])
+        && !matches!(
+            first.as_str(),
+            "CON" | "NUL" | "PRN" | "AUX" | "CONIN$" | "CONOUT$"
+        )
+        && !port.is_some_and(|n| {
+            n.chars().count() == 1
+                && n.ends_with(|c: char| c.is_ascii_digit() || matches!(c, '¹' | '²' | '³'))
+        })
+}
+pub fn valid_folder(path: &Path) -> bool {
+    let Some(s) = path.to_str() else { return false };
+    let b = s.as_bytes();
+    b.len() >= 3
+        && b.len() <= 8192
+        && b[0].is_ascii_alphabetic()
+        && b[1] == b':'
+        && matches!(b[2], b'/' | b'\\')
+        && s[3..]
+            .split(['/', '\\'])
+            .all(|part| part.is_empty() || valid_component(part))
+}
+fn stem(pattern: &str, kind: &str, t: SYSTEMTIME) -> Result<String, String> {
+    if pattern.len() > 1024 {
+        return Err(tr!(BadTemplate).into());
+    }
+    let name = pattern
+        .replace(
+            "{date}",
+            &format!("{:04}-{:02}-{:02}", t.wYear, t.wMonth, t.wDay),
+        )
+        .replace(
+            "{time}",
+            &format!(
+                "{:02}{:02}{:02}-{:03}",
+                t.wHour, t.wMinute, t.wSecond, t.wMilliseconds
+            ),
+        )
+        .replace("{kind}", kind);
+    if !valid_component(&name) || name.encode_utf16().count() > 180 || name.contains(['{', '}']) {
+        return Err(tr!(BadTemplate).into());
+    }
+    Ok(name)
+}
+fn retry_io<T>(mut f: impl FnMut() -> io::Result<T>) -> io::Result<T> {
+    for ms in [15, 45, 100] {
+        match f() {
+            Err(e)
+                if matches!(
+                    e.kind(),
+                    io::ErrorKind::Interrupted | io::ErrorKind::WouldBlock
+                ) || matches!(e.raw_os_error(), Some(32 | 33)) =>
+            {
+                std::thread::sleep(std::time::Duration::from_millis(ms))
+            }
+            result => return result,
+        }
+    }
+    f()
+}
+impl Config {
+    pub fn bindings(&self) -> Result<[crate::hotkey::Binding; 5], String> {
+        crate::hotkey::parse(&self.keys)
+    }
+    pub fn validate(&self) -> Result<(), String> {
+        self.bindings()?;
+        if self.keys.len() > 256
+            || self.keys.contains(['\r', '\n'])
+            || self.language.contains(['\r', '\n', '\0'])
+        {
+            return Err(tr!(InvalidSettings).into());
+        }
+        stem(&self.pattern, "region", SYSTEMTIME::default())?;
+        if !valid_folder(&self.dir) {
+            return Err(tr!(FolderPath).into());
+        }
+        if !(self.copy || self.save) {
+            return Err(tr!(ChooseAction).into());
+        }
+        Ok(())
+    }
+    pub fn create(&self, kind: &str, ext: &str) -> io::Result<(File, PathBuf)> {
+        if !valid_folder(&self.dir) || !matches!(ext, "png" | "avi" | "gif") {
+            return Err(io::Error::other(tr!(FolderPath)));
+        }
+        let name = stem(&self.pattern, kind, now()).map_err(io::Error::other)?;
+        retry_io(|| std::fs::create_dir_all(&self.dir))?;
+        for i in 0..10000 {
+            let suffix = if i == 0 {
+                String::new()
+            } else {
+                format!("_{i}")
+            };
+            let path = self.dir.join(format!("{name}{suffix}.{ext}"));
+            match retry_io(|| OpenOptions::new().create_new(true).write(true).open(&path)) {
+                Ok(f) => return Ok((f, path)),
+                Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
+                Err(e) => return Err(e),
+            }
+        }
+        Err(io::Error::other(tr!(ManyNames)))
+    }
+    pub fn encode(&self) -> String {
+        let mut text = format!(
+            "{}\n{}\n{}\n{} {} {} {}\n{}\n",
+            self.dir.display(),
+            self.pattern,
+            self.keys,
+            self.copy,
+            self.save,
+            self.edit,
+            self.toast,
+            self.language
+        );
+        self.appearance.append(&mut text);
+        text
+    }
+    pub fn write(&self, path: &Path) -> io::Result<()> {
+        use std::io::Write;
+        self.validate().map_err(io::Error::other)?;
+        let text = self.encode();
+        if text.len() as u64 > MAX_SETTINGS {
+            return Err(io::Error::other(tr!(InvalidSettings)));
+        }
+        let mut file = settings_file(path, true)?;
+        file.write_all(text.as_bytes())?;
+        file.set_len(text.len() as u64)
+    }
+    pub fn read(path: &Path) -> io::Result<Self> {
+        use std::io::Read;
+        let mut raw = String::new();
+        settings_file(path, false)?
+            .take(MAX_SETTINGS + 1)
+            .read_to_string(&mut raw)?;
+        Self::parse(&raw).ok_or(io::Error::other(tr!(InvalidSettings)))
+    }
+    fn parse(raw: &str) -> Option<Self> {
+        if raw.len() as u64 > MAX_SETTINGS || raw.contains('\0') {
+            return None;
+        }
+        let mut it = raw.trim_start_matches('\u{feff}').lines();
+        let dir = it.next()?.into();
+        let pattern = it.next()?.into();
+        let raw_keys = it.next()?;
+        if raw_keys.len() > 256 {
+            return None;
+        }
+        let keys = crate::hotkey::migrate(raw_keys);
+        let mut flags = it.next()?.split_whitespace();
+        let c = Self {
+            language: crate::i18n::LANGUAGES[crate::i18n::index(it.next().unwrap_or("en"))]
+                .code
+                .into(),
+            appearance: Appearance::parse(it.next().unwrap_or_default())?,
+            dir,
+            pattern,
+            keys,
+            copy: flags.next()?.parse().ok()?,
+            save: flags.next()?.parse().ok()?,
+            edit: flags.next()?.parse().ok()?,
+            toast: flags.next().unwrap_or("true").parse().ok()?,
+        };
+        if flags.next().is_some() || it.any(|s| !s.is_empty()) {
+            return None;
+        }
+        c.validate().ok()?;
+        Some(c)
+    }
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn path_rules() {
+        for path in [
+            r"C:\folder\..\other",
+            r"C:\a\CON.txt",
+            r"C:\a\.. ",
+            r"C:\a:stream",
+            r"\\?\C:\tmp",
+            r"\\host\share",
+            r"relative\file",
+            r"C:\bad.",
+        ] {
+            assert!(!valid_folder(Path::new(path)), "{path}")
+        }
+        assert!(valid_folder(Path::new(r"D:\صور\Screens & Clips")));
+        for s in [
+            "CONOUT$",
+            "com¹.txt",
+            "lpt²",
+            "a\u{202e}b",
+            "nul .png",
+            "{kind}:ads",
+        ] {
+            assert!(preview(s, SYSTEMTIME::default()).is_err())
+        }
+    }
+    #[test]
+    fn bounded_preferences() {
+        let raw = Config::default().encode();
+        assert!(Config::parse(&format!("{raw}extra")).is_none());
+        assert!(Config::parse(&"x".repeat(MAX_SETTINGS as usize + 1)).is_none());
+        assert!(Config::parse(&raw.replace("true", "true\0")).is_none());
+    }
+    #[test]
+    fn appearance_round_trip() {
+        let mut c = Config::default();
+        let legacy = c.encode();
+        assert_eq!(legacy.lines().count(), 5);
+        assert_eq!(Config::parse(&legacy), Some(c.clone()));
+        for scheme in Appearance::SCHEMES {
+            for accent in Appearance::ACCENTS {
+                c.appearance = Appearance { scheme, accent };
+                assert_eq!(Config::parse(&c.encode()), Some(c.clone()));
+            }
+        }
+        for extra in [
+            "appearance=light,bad",
+            "appearance=other,rose",
+            "appearance=dark,blue\nextra",
+            "appearance=light,rose,blue",
+        ] {
+            assert!(Config::parse(&format!("{legacy}{extra}")).is_none())
+        }
+    }
+    #[test]
+    fn language_settings() {
+        let c = Config {
+            language: "ar".into(),
+            ..Default::default()
+        };
+        assert_eq!(Config::parse(&c.encode()), Some(c.clone()));
+        assert_eq!(
+            Config::parse(c.encode().trim_end_matches("ar\n"))
+                .unwrap()
+                .language,
+            "en"
+        );
+    }
+    #[test]
+    fn image_limits() {
+        assert_eq!(pixel_bytes(8000, 8000), Some(256000000));
+        for (w, h) in [
+            (0, 1),
+            (-1, 1),
+            (i32::MAX, i32::MAX),
+            (8001, 8000),
+            (32768, 2),
+        ] {
+            assert!(pixel_bytes(w, h).is_none())
+        }
+        let bad = Shot {
+            w: 4,
+            h: 2,
+            data: vec![9; 4],
+        };
+        assert!(bad.png(Vec::new()).is_err());
+        assert!(bad.duplicate().is_err());
+        let distant = Area {
+            x: i32::MAX,
+            y: 0,
+            w: 6,
+            h: 1,
+        };
+        assert!(
+            distant
+                .clip(Area {
+                    x: i32::MIN,
+                    ..distant
+                })
+                .is_none()
+        );
+    }
+    #[test]
+    fn transient_retry() {
+        let mut n = 0;
+        let result = retry_io(|| {
+            n += 1;
+            if n < 2 {
+                Err(io::Error::from_raw_os_error(32))
+            } else {
+                Ok(n)
+            }
+        });
+        assert_eq!(result.unwrap(), 2);
+        let _ = retry_io(|| {
+            n += 1;
+            Err::<(), _>(io::Error::from(io::ErrorKind::PermissionDenied))
+        });
+        assert_eq!(n, 3);
+    }
+    #[test]
+    fn live_template() {
+        let time = SYSTEMTIME {
+            wYear: 2026,
+            wMonth: 12,
+            wDay: 18,
+            wHour: 13,
+            wMinute: 5,
+            ..Default::default()
+        };
+        assert_eq!(
+            preview("{date}_{time}_{kind}", time).unwrap(),
+            "2026-12-18_130500-000_region.png"
+        );
+        assert!(preview("{bad}", time).is_err());
+    }
+    #[test]
+    fn clamped_window() {
+        let desktop = Area::between((-1920, -300), (1920, 1080));
+        for (a, b, x, y, w, h) in [
+            ((-2230, -400), (-1820, 0), -1920, -300, 100, 300),
+            ((1900, 1050), (2100, 1350), 1900, 1050, 20, 30),
+            ((-100, 20), (200, 440), -100, 20, 300, 420),
+        ] {
+            assert_eq!(desktop.clip(Area::between(a, b)), Some(Area { x, y, w, h }));
+        }
+        assert!(desktop.clip(Area::between((2000, 1), (2100, 60))).is_none())
+    }
+    #[test]
+    fn reversed() {
+        assert_eq!(
+            Area::between((3, 5), (-2, -9)),
+            Area {
+                x: -2,
+                y: -9,
+                w: 5,
+                h: 14
+            }
+        )
+    }
+    #[test]
+    fn monitors() {
+        let desk = Area {
+            x: -1920,
+            y: 0,
+            w: 3840,
+            h: 1080,
+        };
+        assert_eq!(
+            desk.clip(Area::between((-2000, -30), (-20, 10)))
+                .map(|r| r.w),
+            Some(1900)
+        );
+        assert!(desk.clip(Area::between((1920, 0), (1930, 5))).is_none())
+    }
+    #[test]
+    fn stride() {
+        let s = Shot {
+            w: 2,
+            h: 2,
+            data: (0..16).collect(),
+        };
+        assert_eq!(
+            s.crop(Area::between((1, 0), (3, 2))).unwrap().data,
+            [4, 5, 6, 7, 12, 13, 14, 15]
+        );
+    }
+    #[test]
+    fn config() {
+        let c = Config::default();
+        assert_eq!(Config::parse(&c.encode()), Some(c));
+        assert!(Config::parse("broken").is_none())
+    }
+    #[test]
+    fn names() {
+        for s in ["../oops", "Aux", "{bad}", "bad:", "CON.png", ".."] {
+            assert!(stem(s, "x", SYSTEMTIME::default()).is_err())
+        }
+    }
+    #[test]
+    fn duplicates() {
+        assert!(
+            Config {
+                keys: "f r F v g".into(),
+                ..Default::default()
+            }
+            .bindings()
+            .is_err()
+        )
+    }
+}

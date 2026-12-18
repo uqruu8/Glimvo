@@ -1,0 +1,41 @@
+# Changelog
+
+## Unreleased
+
+## 0.6.0 — 2026-12-18
+
+- Organized Settings into five pages with keyboard navigation and a mirrored Arabic layout.
+- Added pill switches, instant language selection and shortcut conflict badges.
+- Added dark, light and system settings themes with four accent colors. Existing preferences load without migration.
+
+## 0.5.0 — 2026-12-18
+
+- Record a moving window with a click or drag out a fixed AVI or GIF region. Press Enter to choose a window or Space to reuse the last region.
+- Redact now overwrites the selected pixels and clears editor history. Clipboard copies request exclusion from Windows history and cloud sync.
+- Tightened filename, folder and preferences validation. Added image, scrolling and encoder limits and switched folder opening to Windows Shell items.
+- Added an MIT license, contributor and security guides, maintainer review rules, issue and PR templates and local Windows CI configuration.
+
+## 0.4.0 — 2026-12-18
+
+- Added an interactive window picker, a pixel and color HUD, repeat-region capture and a temporary preview with copy, edit, pin and folder actions.
+- Added a native folder picker, filename chips, live preview, instant language changes and shortcut recording with conflict indicators.
+- Switched capture defaults to PrtScr, Shift+PrtScr and Ctrl+PrtScr. Recording uses Ctrl+Shift+R and Ctrl+Shift+G. Custom legacy bindings are preserved.
+- Unified Windows version metadata with Cargo and added optional runtime profiling.
+
+## 0.3.1 — 2026-12-18
+
+- Preserved edits after failed exports, prevented duplicate submissions and reduced memory use for pins.
+- Restored the tray icon after Explorer restarts and added recording duration.
+
+## 0.3.0 — 2026-12-18
+
+- Introduced Glimvo branding, embedded icons, English and Arabic catalogs and RTL controls.
+- Moved clipboard retries off the UI thread and reduced image processing allocations.
+
+## 0.2.0 — 2026-12-18
+
+- Added manual scrolling capture, redaction, highlighting, redo and DPI-aware control resizing.
+
+## 0.1.0 — 2026-12-18
+
+- Initial SnapRust build with region, desktop and window capture, PNG, clipboard, annotation, pins and silent AVI/GIF recording.
