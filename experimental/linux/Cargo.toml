@@ -1,0 +1,16 @@
+[package]
+name = "glimvo-x11-experiment"
+version = "0.7.0"
+edition = "2024"
+license = "MIT"
+publish = false
+
+[workspace]
+
+[dependencies]
+png = "0.18"
+x11rb = { version = "0.13.2", default-features = false }
+
+[[bin]]
+name = "glimvo-x11"
+path = "src/main.rs"

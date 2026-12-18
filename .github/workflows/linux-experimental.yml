@@ -1,0 +1,47 @@
+name: Linux experiment
+
+on:
+  push:
+    paths:
+      - 'experimental/linux/**'
+      - '.github/workflows/linux-experimental.yml'
+    tags:
+      - 'v*'
+    branches:
+      - main
+  pull_request:
+    paths:
+      - 'experimental/linux/**'
+      - '.github/workflows/linux-experimental.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  x11:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: experimental/linux
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Check and build
+        run: |
+          cargo fmt --all -- --check
+          cargo clippy --locked --all-targets -- -D warnings
+          cargo build --locked
+          cargo test --locked
+      - name: Capture a known X11 root window
+        run: |
+          if ! command -v xvfb-run || ! command -v xsetroot || ! command -v xauth; then
+            sudo apt-get update -qq
+            sudo apt-get install -y --no-install-recommends xvfb xauth x11-xserver-utils
+          fi
+          xvfb-run -a -s "-screen 0 160x96x24 -noreset -nolisten tcp" sh -ec '
+            xsetroot -solid "#2d72b6"
+            cargo test --locked --test xvfb -- --ignored
+          '
