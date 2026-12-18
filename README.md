@@ -1,8 +1,13 @@
-# Glimvo 0.6.0
+# Glimvo 0.6.1
 
-[Download the portable Windows x64 ZIP](https://github.com/uqruu8/Glimvo/releases/download/v0.6.0/Glimvo-0.6.0-windows-x64.zip) and extract it to a writable folder. The [release page](https://github.com/uqruu8/Glimvo/releases/tag/v0.6.0) includes a SHA-256 checksum. The executable is unsigned.
+## Download for Windows 10 and 11 x64
 
-Portable Windows 10 x64 capture utility. Run `Glimvo.exe` from a writable folder. Left-click the violet G in the notification area to select a region. Right-click for all commands and Settings.
+- **[Installer (recommended)](https://github.com/uqruu8/Glimvo/releases/download/v0.6.1/Glimvo-0.6.1-setup-x64.exe)** installs for your user account and adds Glimvo to the Start menu. Desktop and startup shortcuts are optional.
+- **[Portable EXE](https://github.com/uqruu8/Glimvo/releases/download/v0.6.1/Glimvo-0.6.1-portable-x64.exe)** runs directly from a writable folder. No extraction or supporting files are needed. Glimvo creates `glimvo.ini` beside the EXE when you first apply settings or switch languages.
+
+Exit Glimvo before upgrading. Keep your existing `glimvo.ini` alongside the new executable to retain preferences. Both downloads are unsigned. Compare `Get-FileHash` output with [SHA256SUMS.txt](https://github.com/uqruu8/Glimvo/releases/download/v0.6.1/SHA256SUMS.txt).
+
+Left-click the violet G in the notification area to select a region. Right-click for all commands and Settings.
 
 ## Settings
 

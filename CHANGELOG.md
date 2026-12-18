@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## 0.6.1 — 2026-12-18
+
+- Choose a per-user Windows installer or a single portable executable. Both support English and Arabic.
+- Start Menu access is included with Setup. Desktop and startup shortcuts are optional.
+- Replaced the release ZIP with direct downloads and a shared SHA-256 checksum file.
+
 ## 0.6.0 — 2026-12-18
 
 - Organized Settings into five pages with keyboard navigation and a mirrored Arabic layout.
