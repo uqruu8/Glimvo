@@ -2,7 +2,7 @@
 
 ## Triage
 
-Start with the workflow. Ask for the Windows build, Glimvo version and the shortest reproducible example. Request only the display layout, scaling, shortcut state or performance sample needed to decide. Keep real captures, personal paths and configuration files private. Route sensitive reports through [SECURITY.md](SECURITY.md).
+Start with the workflow. Ask for the Windows build, Glimvo version and the shortest reproducible example. Request only the display layout, scaling, shortcut state or performance sample needed to decide. Keep real captures, personal paths and configuration files private. Route sensitive reports through [SECURITY.md](../SECURITY.md).
 
 - **Fix first** when a change risks lost work, accidental disclosure, corrupt output, crashes or broken capture. Pause a release when any of these is reproducible.
 - **Refine** a useful idea by asking for one focused change, a smaller dependency-free implementation or evidence from the target hardware. Give the author a measurable acceptance condition.
@@ -17,7 +17,7 @@ Read the full diff against the merge base before running contributor code. Inclu
 2. Account for every dependency and feature change. Inspect transitive additions, sources, checksums, `build.rs`, proc macros, CI action pins, permissions, artifact contents and any access to credentials. Require reproducible sources for replacement binaries.
 3. Review every unsafe boundary for ABI and pointer validity, ownership, lifetime, callback and thread rules, lengths and overflow. Check GDI selection and cleanup, cancellation, partial writes, resource limits and error paths. Verify redacted exports with synthetic pixels.
 4. Block merging while behavior is unexplained. Request a focused revision or use private reporting for sensitive findings. Run reviewed changes in a clean Windows environment without personal files or secrets. Never use a privileged workflow to execute untrusted PR code.
-5. Run the [contributor checks](CONTRIBUTING.md) on the final revision. Compare release size, startup, idle CPU and memory and relevant active workflows on like hardware. Aim for roughly 8 MiB idle, no idle timers and a sub-1 MiB binary. Check English, Arabic, shortcuts, keyboard cancellation and affected DPI layouts. Record the result and remaining limits in the review.
+5. Run the [contributor checks](../CONTRIBUTING.md) on the final revision. Compare release size, startup, idle CPU and memory and relevant active workflows on like hardware. Aim for roughly 8 MiB idle, no idle timers and a sub-1 MiB binary. Check English, Arabic, shortcuts, keyboard cancellation and affected DPI layouts. Record the result and remaining limits in the review.
 
 ## Reply as uqruu8
 
@@ -29,6 +29,6 @@ Write a short, direct answer in your own words. Name the useful outcome, the con
 
 ## Merge and release
 
-Merge small, reviewed changes once the checks pass. Keep each user-visible change under **Unreleased** in [CHANGELOG.md](CHANGELOG.md). A merge does not trigger a release. Group compatible features into a minor milestone and ship focused fixes as patches. For a breaking change or the first stable release, follow the major-version rule in [VERSIONING.md](VERSIONING.md).
+Merge small, reviewed changes once the checks pass. Keep each user-visible change under **Unreleased** in [CHANGELOG.md](../CHANGELOG.md). A merge does not trigger a release. Group compatible features into a minor milestone and ship focused fixes as patches. For a breaking change or the first stable release, follow the major-version rule in [VERSIONING.md](VERSIONING.md).
 
 Before release, verify the final version, dated notes, PE metadata, package hash and smoke tests. Include the license and current guides. Exclude personal settings, captures and test fixtures. Keep tagging, publishing and any external announcement subject to explicit approval.

@@ -6,6 +6,7 @@ use windows::{
 };
 use windows_sys::Win32::System::LibraryLoader::{LOAD_LIBRARY_SEARCH_SYSTEM32, LoadLibraryExW};
 
+pub(super) const MIN_SIDE: u16 = 34;
 static HEVC: OnceLock<bool> = OnceLock::new();
 static MEDIA: OnceLock<bool> = OnceLock::new();
 
@@ -154,7 +155,12 @@ pub struct Video {
 
 impl Video {
     pub fn new(c: &Config, w: u16, h: u16) -> std::result::Result<Self, String> {
-        if w < 16 || h < 16 || w > 1920 || h > 1080 || (w | h) & 1 != 0 || !matches!(c.fps, 30 | 60)
+        if w < MIN_SIDE
+            || h < MIN_SIDE
+            || w > 1920
+            || h > 1080
+            || (w | h) & 1 != 0
+            || !matches!(c.fps, 30 | 60)
         {
             return Err(tr!(Canvas).into());
         }

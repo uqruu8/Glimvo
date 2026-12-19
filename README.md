@@ -1,10 +1,10 @@
 **English** | [العربية](README.ar.md)
 
-# Glimvo 0.8.0
+# Glimvo
 
 Glimvo is a small, offline screen capture and recording app for Windows 10 and 11 x64. It lives in the system tray so you can grab a screenshot, mark it up and paste it without opening a separate editor. The app is written entirely in Rust and uses native Windows APIs. No account, uploads or telemetry.
 
-## Download
+## Download Glimvo 0.8.0
 
 **[Install Glimvo](https://github.com/uqruu8/Glimvo/releases/download/v0.8.0/Glimvo-0.8.0-setup-x64.exe)** (recommended) · **[Run the portable EXE](https://github.com/uqruu8/Glimvo/releases/download/v0.8.0/Glimvo-0.8.0-portable-x64.exe)**
 
@@ -12,21 +12,30 @@ The installer adds a Start menu shortcut for your account. Desktop and startup s
 
 Exit Glimvo before upgrading. Both downloads are unsigned. Check your file against [SHA256SUMS.txt](https://github.com/uqruu8/Glimvo/releases/download/v0.8.0/SHA256SUMS.txt).
 
-**Measured on Windows 10** · 624 KiB portable EXE · 8.77 MiB idle working set after launch · 0 ms CPU over five seconds · no idle timers. Memory use varies with the display and open tools.
+**[0.9.0](CHANGELOG.md) built from source on Windows 10** · 580 KiB EXE · about 8 MiB idle working set · 0 ms CPU over five seconds · no idle timers. Memory use varies with the display and open tools.
 
 ## Quick start
 
-Left-click the violet G in the tray to select a region. Right-click for Settings and other tools. By default, Glimvo copies the image for `Ctrl+V` and saves a PNG in `Pictures\Glimvo`. It requests exclusion from Windows clipboard history and cloud sync.
+Left-click the violet G in the tray to select a region. Right-click for Settings and other tools. By default, Glimvo copies the image for `Ctrl+V` and saves a PNG in `Pictures\Glimvo`.
+
+Copied images can appear in Windows clipboard history (`Win+V`) by default. Glimvo asks Windows to keep redacted images out of history and all captures out of cloud sync. Turn off **Clipboard history** in **Settings → Capture** to exclude all captures from history.
 
 | Default shortcut | Action |
 | --- | --- |
 | `PrtScr` | Drag to capture a region |
 | `Shift+PrtScr` | Capture all monitors |
 | `Ctrl+PrtScr` | Click a window to capture it |
-| `Ctrl+Shift+R` | Start or stop an AVI recording |
+| `Ctrl+Shift+R` | Start or stop an MP4 recording |
 | `Ctrl+Shift+G` | Start or stop a GIF recording |
 
-For a recording, click a window to follow it or drag to record a fixed region. Recordings are silent. Press `Esc` or right-click to cancel a selection. A `!` means another app owns that shortcut. Change it in **Settings → Shortcuts** or use the tray menu.
+Press `Esc` or right-click to cancel a selection. A `!` means another app owns that shortcut. Change it in **Settings → Shortcuts** or use the tray menu.
+
+## Recording
+
+Click a window to follow it or drag to record a fixed region. Both formats are silent.
+
+- Choose **Record video** for gradients, rich colors or fast motion. MP4 defaults to H.264 at 30 fps. Under **Settings → Capture**, you can select 60 fps or choose HEVC when available.
+- Choose **Record GIF** for short demos with small changes. GIF supports up to 256 colors per frame.
 
 ## Capture and edit
 
@@ -39,6 +48,6 @@ For a recording, click a window to follow it or drag to record a fixed region. R
 
 ## Project
 
-[Contributing and building](CONTRIBUTING.md) · [Add a language](i18n/README.md) · [Security](SECURITY.md) · [MIT license](LICENSE) · [Release notes](CHANGELOG.md) · [Limits](ROADMAP.md)
+[Contributing and building](CONTRIBUTING.md) · [Add a language](i18n/README.md) · [Security](SECURITY.md) · [MIT license](LICENSE) · [Release notes](CHANGELOG.md) · [Limits](docs/ROADMAP.md)
 
 The [experimental Linux X11 prototype](experimental/linux/README.md) is separate from the Windows app. It has only been tested on a virtual display.

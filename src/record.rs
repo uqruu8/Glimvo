@@ -1,8 +1,8 @@
 use super::*;
 mod mp4;
+mod quant;
 pub use mp4::{hevc_available, probe, probed};
 use std::{
-    fs::File,
     io::{self, BufWriter, Write},
     sync::mpsc::Receiver,
     time::{Duration, Instant},
@@ -14,65 +14,102 @@ fn check_frame(w: u16, h: u16, gif: bool) -> io::Result<usize> {
     }
     Ok(usize::from(w) * usize::from(h))
 }
-fn palette() -> Vec<u8> {
-    (0u16..256)
-        .flat_map(|i| {
-            [
-                ((i >> 5) * 255 / 7) as u8,
-                (((i >> 2) & 7) * 255 / 7) as u8,
-                ((i & 3) * 85) as u8,
-            ]
-        })
-        .collect()
+fn changes(previous: &[u8], data: &[u8], w: u16, h: u16) -> Option<(u16, u16, u16, u16)> {
+    if previous.is_empty() {
+        return Some((0, 0, w, h));
+    }
+    let (mut left, mut top, mut right, mut bottom) = (w, h, 0, 0);
+    let stride = usize::from(w) * 4;
+    let rows = previous.chunks_exact(stride).zip(data.chunks_exact(stride));
+    for (y, (a, b)) in rows.enumerate() {
+        if a == b {
+            continue;
+        }
+        let mut pairs = a.as_chunks::<4>().0.iter().zip(b.as_chunks::<4>().0);
+        let changed = |(p, q): (&[u8; 4], &[u8; 4])| p[..3] != q[..3];
+        let Some(x) = pairs.clone().position(changed) else {
+            continue;
+        };
+        left = left.min(x as u16);
+        right = right.max(pairs.rposition(changed).unwrap() as u16 + 1);
+        top = top.min(y as u16);
+        bottom = y as u16 + 1;
+    }
+    (left < right).then(|| (left, top, right - left, bottom - top))
 }
-fn index_pixels(data: &[u8], pixels: &mut Vec<u8>) {
-    pixels.clear();
-    pixels.extend(
-        data.as_chunks::<4>()
-            .0
-            .iter()
-            .map(|p| (p[2] & 224) | ((p[1] & 224) >> 3) | (p[0] >> 6)),
-    );
-}
-#[cfg(test)]
-fn indexed(data: &[u8]) -> Vec<u8> {
-    let mut p = vec![];
-    index_pixels(data, &mut p);
-    p
-}
-struct Animation {
-    out: gif::Encoder<BufWriter<File>>,
+struct Animation<W: Write> {
+    out: gif::Encoder<BufWriter<W>>,
     w: u16,
     h: u16,
+    quant: quant::Quantizer,
+    previous: Vec<u8>,
+    frame: gif::Frame<'static>,
+    since: Duration,
 }
-impl Animation {
-    fn new(f: File, w: u16, h: u16) -> io::Result<Self> {
+impl<W: Write> Animation<W> {
+    fn new(f: W, w: u16, h: u16) -> io::Result<Self> {
         check_frame(w, h, true)?;
-        let mut out =
-            gif::Encoder::new(BufWriter::new(f), w, h, &palette()).map_err(io::Error::other)?;
+        let mut out = gif::Encoder::new(BufWriter::new(f), w, h, &[]).map_err(io::Error::other)?;
         out.set_repeat(gif::Repeat::Infinite)
             .map_err(io::Error::other)?;
-        Ok(Self { out, w, h })
+        Ok(Self {
+            out,
+            w,
+            h,
+            quant: quant::Quantizer::new(),
+            previous: vec![],
+            frame: gif::Frame::default(),
+            since: Duration::ZERO,
+        })
     }
-    fn frame(&mut self, data: &[u8], elapsed: Duration) -> io::Result<()> {
-        if data.len() != check_frame(self.w, self.h, true)? {
+    fn push(&mut self, data: &[u8], now: Duration) -> io::Result<()> {
+        if data.len() != check_frame(self.w, self.h, true)? * 4 {
             return Err(io::Error::other(tr!(Canvas)));
         }
-        let delay = ((elapsed.as_millis() + 5) / 10).clamp(2, 65535) as u16;
-        self.out
-            .write_frame(&gif::Frame {
-                width: self.w,
-                height: self.h,
-                buffer: data.into(),
-                delay,
-                ..Default::default()
-            })
-            .map_err(io::Error::other)
+        let Some((left, top, width, height)) = changes(&self.previous, data, self.w, self.h) else {
+            return Ok(());
+        };
+        if !self.previous.is_empty() {
+            self.write_frame(now)?;
+        }
+        self.previous.clear();
+        self.previous.extend_from_slice(data);
+        let frame = &mut self.frame;
+        frame.left = left;
+        frame.top = top;
+        frame.width = width;
+        frame.height = height;
+        self.since = now;
+        Ok(())
     }
-    fn finish(self) -> io::Result<()> {
+    fn write_frame(&mut self, now: Duration) -> io::Result<()> {
+        let frame = &mut self.frame;
+        let stride = usize::from(self.w) * 4;
+        let row = usize::from(frame.width) * 4;
+        let height = usize::from(frame.height);
+        let offset = usize::from(frame.top) * stride + usize::from(frame.left) * 4;
+        let data = &mut self.previous[offset..];
+        if row != stride {
+            for y in 1..height {
+                let src = y * stride;
+                data.copy_within(src..src + row, y * row);
+            }
+        }
+        self.quant.index(
+            &data[..row * height],
+            frame.buffer.to_mut(),
+            frame.palette.get_or_insert_with(Vec::new),
+        );
+        let elapsed = now - self.since;
+        frame.delay = ((elapsed.as_millis() + 5) / 10).clamp(2, 65535) as u16;
+        self.out.write_frame(frame).map_err(io::Error::other)
+    }
+    fn finish(mut self, now: Duration) -> io::Result<()> {
+        self.write_frame(now)?;
         self.out.into_inner()?.flush()
     }
 }
+
 fn dimensions(r: Area, gif: bool) -> (u16, u16) {
     let ratio = if gif {
         (960. / r.w as f64).min(720. / r.h as f64)
@@ -85,7 +122,7 @@ fn dimensions(r: Area, gif: bool) -> (u16, u16) {
         if gif {
             scaled.max(1)
         } else {
-            scaled.max(16) & !1
+            scaled.max(mp4::MIN_SIDE) & !1
         }
     };
     (side(r.w), side(r.h))
@@ -206,22 +243,11 @@ fn stream(
     let period = Duration::from_millis(100);
     let start = Instant::now();
     let mut failure = None;
-    let mut previous = vec![];
-    let mut pixels = vec![];
-    let mut since = start;
     let mut next = start;
     loop {
-        let now = Instant::now();
-        index_pixels(surface.bytes(), &mut pixels);
-        if previous != pixels {
-            if !previous.is_empty() {
-                animation
-                    .frame(&previous, now - since)
-                    .map_err(|e| tr!(RecordError, e))?
-            }
-            since = now;
-            std::mem::swap(&mut previous, &mut pixels);
-        }
+        animation
+            .push(surface.bytes(), start.elapsed())
+            .map_err(|e| tr!(RecordError, e))?;
         next = (next + period).max(Instant::now());
         let done = !matches!(
             stop.recv_timeout(next.saturating_duration_since(Instant::now())),
@@ -240,14 +266,14 @@ fn stream(
         }
     }
     animation
-        .frame(&previous, since.elapsed())
+        .finish(start.elapsed())
         .map_err(|e| tr!(RecordError, e))?;
-    animation.finish().map_err(|e| tr!(RecordError, e))?;
     failure.map_or(Ok(()), Err)
 }
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::fs::File;
     #[test]
     fn bounded_encoder() {
         assert!(check_frame(0, 5, true).is_err());
@@ -266,6 +292,19 @@ mod tests {
         );
     }
     #[test]
+    fn small_and_extreme_selections() {
+        for (w, h, expected) in [
+            (1, 1, (34, 34)),
+            (32, 139, (34, 138)),
+            (32767, 1, (1920, 34)),
+            (1, 32767, (34, 1080)),
+            (15360, 8640, (1920, 1080)),
+        ] {
+            assert_eq!(dimensions(Area::between((0, 0), (w, h)), false), expected);
+        }
+        assert_eq!(dimensions(Area::between((0, 0), (1, 1)), true), (1, 1));
+    }
+    #[test]
     fn bounds() {
         assert_eq!(
             dimensions(Area::between((0, 0), (3840, 2160)), true),
@@ -277,9 +316,70 @@ mod tests {
         )
     }
     #[test]
-    fn colors() {
-        assert_eq!(indexed(&[0, 0, 255, 0, 255, 255, 255, 0]), [224, 255]);
-        assert_eq!(palette().len(), 768)
+    fn gif_gradient() {
+        let mut data = Vec::new();
+        for v in 0..=255u8 {
+            data.extend_from_slice(&[v, v, v, 0]);
+        }
+        let mut bytes = Vec::new();
+        let mut gif = Animation::new(&mut bytes, 256, 1).unwrap();
+        gif.push(&data, Duration::ZERO).unwrap();
+        gif.finish(Duration::from_millis(100)).unwrap();
+
+        let mut options = gif::DecodeOptions::new();
+        options.set_color_output(gif::ColorOutput::RGBA);
+        let mut decoder = options.read_info(bytes.as_slice()).unwrap();
+        let frame = decoder.read_next_frame().unwrap().unwrap();
+        assert_eq!(frame.buffer.len(), 256 * 4);
+        for (v, p) in (0..=255u8).zip(frame.buffer.as_chunks::<4>().0) {
+            assert_eq!(p, &[v, v, v, 255]);
+        }
+    }
+    #[test]
+    fn gif_changed_regions_and_delays() {
+        let mut bytes = Vec::new();
+        let mut gif = Animation::new(&mut bytes, 5, 4).unwrap();
+        let mut data = [[10, 20, 30, 0]; 20];
+        gif.push(data.as_flattened(), Duration::ZERO).unwrap();
+        data[0][3] = 255;
+        gif.push(data.as_flattened(), Duration::from_millis(100))
+            .unwrap();
+        data[7] = [0, 0, 255, 0];
+        data[13] = [255, 0, 0, 0];
+        gif.push(data.as_flattened(), Duration::from_millis(300))
+            .unwrap();
+        data[19] = [0, 255, 0, 0];
+        gif.push(data.as_flattened(), Duration::from_millis(500))
+            .unwrap();
+        gif.finish(Duration::from_millis(600)).unwrap();
+
+        let mut options = gif::DecodeOptions::new();
+        options.set_color_output(gif::ColorOutput::RGBA);
+        let mut decoder = options.read_info(bytes.as_slice()).unwrap();
+        let mut pixels = [[0u8; 4]; 20];
+        for expected in [(0, 0, 5, 4, 30), (2, 1, 2, 2, 20), (4, 3, 1, 1, 10)] {
+            let f = decoder.read_next_frame().unwrap().unwrap();
+            assert_eq!((f.left, f.top, f.width, f.height, f.delay), expected);
+            assert_eq!(f.dispose, gif::DisposalMethod::Keep);
+            let width = usize::from(f.width);
+            for (y, row) in f.buffer.as_chunks::<4>().0.chunks_exact(width).enumerate() {
+                let at = (usize::from(f.top) + y) * 5 + usize::from(f.left);
+                pixels[at..at + width].copy_from_slice(row);
+            }
+        }
+        assert!(decoder.read_next_frame().unwrap().is_none());
+        for (p, src) in pixels.iter().zip(data) {
+            assert_eq!(p, &[src[2], src[1], src[0], 255]);
+        }
+    }
+    #[test]
+    fn identical_frames_compare_equal() {
+        assert_eq!(changes(&[1, 2, 3, 0], &[1, 2, 3, 9], 1, 1), None);
+        assert_eq!(
+            changes(&[1, 2, 3, 0], &[1, 2, 4, 0], 1, 1),
+            Some((0, 0, 1, 1))
+        );
+        assert_eq!(changes(&[], &[1, 2, 3, 0], 1, 1), Some((0, 0, 1, 1)));
     }
     #[test]
     #[ignore = "writes synthetic codec fixtures under project tmp"]
@@ -300,11 +400,25 @@ mod tests {
         for i in 0..12 {
             let data = [32, 128, i * 20, 0].repeat(320 * 180);
 
-            gif.frame(&indexed(&data), Duration::from_millis(100))
+            gif.push(&data, Duration::from_millis(u64::from(i) * 100))
                 .unwrap()
         }
 
-        gif.finish().unwrap();
+        gif.finish(Duration::from_millis(1200)).unwrap();
+        let tiny = Config {
+            dir: dir.clone(),
+            pattern: "tiny".into(),
+            ..Default::default()
+        };
+        let (w, h) = dimensions(Area::between((0, 0), (1, 1)), false);
+        let video = mp4::Video::new(&tiny, w, h).unwrap();
+        let data = [10, 20, 30, 0].repeat(usize::from(w) * usize::from(h));
+        video.write(&data, 0).unwrap();
+        video.write(&data, 1).unwrap();
+        video.finish().unwrap();
+        let d = mp4::verify_mp4(&dir.join("tiny.mp4")).unwrap();
+        assert_eq!((d.width, d.height, d.frames), (w.into(), h.into(), 2));
+
         for is_gif in [true, false] {
             let c = Config {
                 dir: dir.clone(),

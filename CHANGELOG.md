@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+## 0.9.0 - 2026-12-19
+
+- GIFs now save only the area that changed between frames, which reduces file size for small movements.
+- GIFs preserve exact colors when the recorded area or the changed rectangle has up to 256 colors. An adaptive palette reduces banding in darker scenes with more colors.
+- Fixed MP4 recording for narrow selections that Windows encoders could reject.
+- Reduced the size of the Windows executable.
+- Corrected the recording limits and clipboard history guidance. Moved the project guides to `docs/` and updated their links.
+
 ## 0.8.0 - 2026-12-19
 
 - Added MP4 video recording (H.264/HEVC) via Windows Media Foundation with 30 and 60 FPS options and high-resolution frame pacing.
@@ -9,7 +17,7 @@
 - Enabled Win+V Clipboard History by default while keeping redacted captures excluded.
 - Added error mapping, failed-write cleanup and Media Foundation decode tests for MP4 recording.
 
-## 0.7.0 — 2026-12-19
+## 0.7.0 - 2026-12-19
 
 - Window screenshots and AVI/GIF recordings now request the selected window's own image, even behind other windows. If Windows returns an empty image, Glimvo uses the visible desktop area.
 - Fixed inconsistent image pasting with opaque clipboard formats, a PNG option and longer retries when another app holds the clipboard.
@@ -18,46 +26,46 @@
 - Resize Settings vertically. The card scrolls with the mouse wheel, Page Up/Down or the scrollbar while navigation and actions stay in place.
 - English and Arabic guides include direct downloads and screenshots. A separate Linux X11 experiment is available in source only, experimental / untested on real desktop.
 
-## 0.6.1 — 2026-12-18
+## 0.6.1 - 2026-12-18
 
 - Choose a per-user Windows installer or a single portable executable. Both support English and Arabic.
 - Start Menu access is included with Setup. Desktop and startup shortcuts are optional.
 - Replaced the release ZIP with direct downloads and a shared SHA-256 checksum file.
 
-## 0.6.0 — 2026-12-18
+## 0.6.0 - 2026-12-18
 
 - Organized Settings into five pages with keyboard navigation and a mirrored Arabic layout.
 - Added pill switches, instant language selection and shortcut conflict badges.
 - Added dark, light and system settings themes with four accent colors. Existing preferences load without migration.
 
-## 0.5.0 — 2026-12-18
+## 0.5.0 - 2026-12-18
 
 - Record a moving window with a click or drag out a fixed AVI or GIF region. Press Enter to choose a window or Space to reuse the last region.
 - Redact now overwrites the selected pixels and clears editor history. Clipboard copies request exclusion from Windows history and cloud sync.
 - Tightened filename, folder and preferences validation. Added image, scrolling and encoder limits and switched folder opening to Windows Shell items.
 - Added an MIT license, contributor and security guides, maintainer review rules, issue and PR templates and local Windows CI configuration.
 
-## 0.4.0 — 2026-12-18
+## 0.4.0 - 2026-12-18
 
 - Added an interactive window picker, a pixel and color HUD, repeat-region capture and a temporary preview with copy, edit, pin and folder actions.
 - Added a native folder picker, filename chips, live preview, instant language changes and shortcut recording with conflict indicators.
 - Switched capture defaults to PrtScr, Shift+PrtScr and Ctrl+PrtScr. Recording uses Ctrl+Shift+R and Ctrl+Shift+G. Custom legacy bindings are preserved.
 - Unified Windows version metadata with Cargo and added optional runtime profiling.
 
-## 0.3.1 — 2026-12-18
+## 0.3.1 - 2026-12-18
 
 - Preserved edits after failed exports, prevented duplicate submissions and reduced memory use for pins.
 - Restored the tray icon after Explorer restarts and added recording duration.
 
-## 0.3.0 — 2026-12-18
+## 0.3.0 - 2026-12-18
 
 - Introduced Glimvo branding, embedded icons, English and Arabic catalogs and RTL controls.
 - Moved clipboard retries off the UI thread and reduced image processing allocations.
 
-## 0.2.0 — 2026-12-18
+## 0.2.0 - 2026-12-18
 
 - Added manual scrolling capture, redaction, highlighting, redo and DPI-aware control resizing.
 
-## 0.1.0 — 2026-12-18
+## 0.1.0 - 2026-12-18
 
 - Initial SnapRust build with region, desktop and window capture, PNG, clipboard, annotation, pins and silent AVI/GIF recording.

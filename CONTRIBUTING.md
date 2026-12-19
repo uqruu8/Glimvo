@@ -20,7 +20,9 @@ $env:GLIMVO_SMOKE_EXE = "$PWD\target\release\glimvo.exe"
 cargo test --locked -- --ignored --nocapture --test-threads=1
 ```
 
-The optional tests overlap two controlled windows, compare the covered pixels with a reference, exercise recording and measure tray resources. Desktop samples stay in memory. Synthetic codec fixtures go to `tmp/`. Set `GLIMVO_PROFILE=1` to exercise the region, AVI and GIF selectors. Set `GLIMVO_PREVIEWS=1` when running the standard tests to render both Settings layouts locally.
+The optional tests overlap two controlled windows, compare the covered pixels with a reference, exercise recording and measure tray resources. Desktop samples stay in memory. Synthetic codec fixtures go to `tmp/`. Set `GLIMVO_PROFILE=1` to exercise the region, MP4 and GIF selectors. Set `GLIMVO_PREVIEWS=1` when running the standard tests to render both Settings layouts locally.
+
+To measure GIF palette selection, run `cargo test --locked --release --bin glimvo palette_timing -- --ignored --nocapture`. It reports median and 95th percentile times for 960×720 frames, excluding capture and GIF compression.
 
 Include before/after executable size, peak memory during use, idle working set and CPU sample duration. Test cancellation and error handling. Never attach personal screenshots, configuration files or generated binaries.
 
@@ -30,4 +32,4 @@ Create scrolling controls in the Settings body group, with coordinates in the sa
 
 See [Adding a language](i18n/README.md) for the application catalogs. For another README, copy `README.md` to `README.<language>.md`, for example `README.fr.md`. Add its native language name to the first line of every README. Keep download URLs, measurements and shortcuts in sync. Use [real screenshots](docs/screenshots/README.md) from the relevant language.
 
-Add a short user-facing note under **Unreleased** in [CHANGELOG.md](CHANGELOG.md). The maintainer handles release numbers using [VERSIONING.md](VERSIONING.md).
+Add a short user-facing note under **Unreleased** in [CHANGELOG.md](CHANGELOG.md). The maintainer handles release numbers using [VERSIONING.md](docs/VERSIONING.md).
