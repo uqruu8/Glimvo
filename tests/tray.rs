@@ -209,7 +209,10 @@ fn tray_lifecycle() {
             sleep(Duration::from_secs(3));
             sample(&child, "warm idle", after, base);
         }
-        PostMessageW(hwnd, WM_CLOSE, 0, 0);
+        let mut owner = 0;
+        GetWindowThreadProcessId(hwnd, &mut owner);
+        assert_eq!(owner, child.id(), "Tray closed during measurement");
+        assert_ne!(PostMessageW(hwnd, WM_CLOSE, 0, 0), 0);
         for _ in 0..100 {
             if let Some(status) = child.try_wait().unwrap() {
                 assert!(status.success());

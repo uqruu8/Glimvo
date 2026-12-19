@@ -7,13 +7,6 @@ use std::{
     sync::mpsc::Receiver,
     time::{Duration, Instant},
 };
-fn check_frame(w: u16, h: u16, gif: bool) -> io::Result<usize> {
-    let (max_w, max_h) = if gif { (960, 720) } else { (1920, 1080) };
-    if w == 0 || h == 0 || w > max_w || h > max_h {
-        return Err(io::Error::other(tr!(TooLarge)));
-    }
-    Ok(usize::from(w) * usize::from(h))
-}
 fn changes(previous: &[u8], data: &[u8], w: u16, h: u16) -> Option<(u16, u16, u16, u16)> {
     if previous.is_empty() {
         return Some((0, 0, w, h));
@@ -48,7 +41,9 @@ struct Animation<W: Write> {
 }
 impl<W: Write> Animation<W> {
     fn new(f: W, w: u16, h: u16) -> io::Result<Self> {
-        check_frame(w, h, true)?;
+        if !(1..=960).contains(&w) || !(1..=720).contains(&h) {
+            return Err(io::Error::other(tr!(TooLarge)));
+        }
         let mut out = gif::Encoder::new(BufWriter::new(f), w, h, &[]).map_err(io::Error::other)?;
         out.set_repeat(gif::Repeat::Infinite)
             .map_err(io::Error::other)?;
@@ -63,7 +58,7 @@ impl<W: Write> Animation<W> {
         })
     }
     fn push(&mut self, data: &[u8], now: Duration) -> io::Result<()> {
-        if data.len() != check_frame(self.w, self.h, true)? * 4 {
+        if data.len() != usize::from(self.w) * usize::from(self.h) * 4 {
             return Err(io::Error::other(tr!(Canvas)));
         }
         let Some((left, top, width, height)) = changes(&self.previous, data, self.w, self.h) else {
@@ -276,9 +271,11 @@ mod tests {
     use std::fs::File;
     #[test]
     fn bounded_encoder() {
-        assert!(check_frame(0, 5, true).is_err());
-        assert!(check_frame(961, 720, true).is_err());
-        assert!(check_frame(65535, 65535, false).is_err());
+        for (w, h) in [(0, 5), (1, 0), (961, 720), (960, 721), (u16::MAX, u16::MAX)] {
+            assert!(Animation::new(Vec::new(), w, h).is_err());
+        }
+        let mut gif = Animation::new(Vec::new(), 960, 720).unwrap();
+        assert!(gif.push(&[0; 4], Duration::ZERO).is_err());
     }
     #[test]
     fn video_chroma_alignment() {

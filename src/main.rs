@@ -425,6 +425,9 @@ impl App {
         if self.view.is_some() || self.quit {
             return Ok(());
         }
+        if id == 6 {
+            return folder::open(&self.c.dir);
+        }
         if let Some(session) = &mut self.scroll {
             match id {
                 1 => {
@@ -465,7 +468,6 @@ impl App {
             }
             1 | 3 | 4 | 5 | 8 | 10 => self.view = Some(View::select(id, self.last_region)?),
             2 => self.after(screen::grab(screen::desktop())?, "desktop")?,
-            6 => folder::open(&self.c.dir)?,
             14 => {
                 let r = self
                     .last_region

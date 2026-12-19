@@ -304,10 +304,6 @@ unsafe fn preview(panel: &ui::Panel, tag: &str) {
     if std::env::var_os("GLIMVO_PREVIEWS").is_none() {
         return;
     }
-    let mut r = RECT::default();
-    GetWindowRect(panel.hwnd, &mut r);
-    r.right -= r.left;
-    r.bottom -= r.top;
     SetWindowPos(
         panel.hwnd,
         HWND_BOTTOM,
@@ -318,7 +314,14 @@ unsafe fn preview(panel: &ui::Panel, tag: &str) {
         SWP_NOACTIVATE | SWP_NOSIZE | SWP_SHOWWINDOW,
     );
     UpdateWindow(panel.hwnd);
-    let surface = screen::Surface::new(r.right, r.bottom).unwrap();
+    let mut window = RECT::default();
+    let mut client = RECT::default();
+    let mut origin = POINT::default();
+    assert_ne!(GetWindowRect(panel.hwnd, &mut window), 0);
+    assert_ne!(GetClientRect(panel.hwnd, &mut client), 0);
+    assert_ne!(ClientToScreen(panel.hwnd, &mut origin), 0);
+    let surface =
+        screen::Surface::new(window.right - window.left, window.bottom - window.top).unwrap();
     SendMessageW(
         panel.hwnd,
         WM_PRINT,
@@ -330,7 +333,12 @@ unsafe fn preview(panel: &ui::Panel, tag: &str) {
     std::fs::create_dir_all("tmp").unwrap();
     let file = std::fs::File::create_new(format!("tmp/{tag}-{}.png", std::process::id())).unwrap();
     surface
-        .region(Area::between((0, 0), (r.right, r.bottom)))
+        .region(Area {
+            x: origin.x - window.left,
+            y: origin.y - window.top,
+            w: client.right,
+            h: client.bottom,
+        })
         .unwrap()
         .png(file)
         .unwrap();
@@ -472,28 +480,30 @@ fn native_controls_and_dib() {
                 let dc = GetDC(p.hwnd);
                 let font = SendMessageW(p.item(11), WM_GETFONT, 0, 0);
                 let prev = SelectObject(dc, font as _);
-                let mut child = GetWindow(p.hwnd, GW_CHILD);
-                while !child.is_null() {
-                    if GetDlgCtrlID(child) == 0 {
-                        let mut buf = [0u16; 256];
-                        let n = GetWindowTextW(child, buf.as_mut_ptr(), 256);
-                        let mut r = RECT::default();
-                        GetClientRect(child, &mut r);
-                        let h = r.bottom;
-                        DrawTextW(
-                            dc,
-                            buf.as_ptr(),
-                            n,
-                            &mut r,
-                            DT_CALCRECT | DT_WORDBREAK | DT_NOPREFIX,
-                        );
-                        assert!(
-                            r.bottom <= h,
-                            "Clipped at {dpi} DPI: {}",
-                            String::from_utf16_lossy(&buf[..n as usize])
-                        );
-                    }
-                    child = GetWindow(child, GW_HWNDNEXT);
+                for (id, padding) in settings::Page::ALL
+                    .into_iter()
+                    .map(|page| (page.tab(), 60))
+                    .chain((20..=24).map(|id| (id, 90)))
+                    .chain([(ui::APPLY, 0), (ui::CANCEL, 0)])
+                {
+                    let label = p.text(id as i32);
+                    assert!(!label.is_empty());
+                    let mut bounds = RECT::default();
+                    assert_ne!(GetClientRect(p.item(id), &mut bounds), 0);
+                    let mut text = RECT::default();
+                    DrawTextW(
+                        dc,
+                        wide(&label).as_ptr(),
+                        -1,
+                        &mut text,
+                        DT_CALCRECT | DT_SINGLELINE | DT_NOPREFIX,
+                    );
+                    assert!(
+                        text.right > 0
+                            && text.right + padding * dpi / 96 <= bounds.right
+                            && text.bottom <= bounds.bottom,
+                        "Clipped at {dpi} DPI: {label}"
+                    );
                 }
                 SelectObject(dc, prev);
                 ReleaseDC(p.hwnd, dc);
@@ -730,6 +740,26 @@ fn preference_file_round_trip() {
         assert_eq!(std::fs::read(&path).unwrap(), original);
     }
 }
+#[test]
+fn open_captures_during_scroll_keeps_the_session() {
+    let (send, _) = mpsc::channel();
+    let config = Config {
+        dir: Default::default(),
+        ..Default::default()
+    };
+    let mut app = App::new(null_mut(), config, send);
+    let area = Area::between((0, 0), (20, 80));
+    let shot = Shot {
+        redacted: false,
+        w: area.w,
+        h: area.h,
+        data: vec![0; 20 * 80 * 4],
+    };
+    app.scroll = Some(scroll::Scroll::new(area, shot).unwrap());
+    assert_eq!(unsafe { app.run(6) }, Err(tr!(FolderPath).into()));
+    assert_eq!(app.scroll.unwrap().parts, 1);
+}
+
 #[test]
 fn collision_safe_files() {
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
