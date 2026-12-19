@@ -15,7 +15,7 @@ A violet G doubles as an open capture frame. A white diamond marks the instant o
 | Pressed | #51436E | Active button press |
 | Recording | #FF6880 | Stop indicator |
 
-The palette lives in `src/theme.rs`. Native Windows menus, dialogs, title bars and some control edges follow system styling. Black redaction and yellow highlighting are functional annotation colors.
+The palette lives in `src/ui/theme.rs`. Native Windows menus, dialogs, title bars and some control edges follow system styling. Black redaction and yellow highlighting are functional annotation colors.
 
 ## Settings accents
 

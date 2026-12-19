@@ -6,6 +6,7 @@ use windows_sys::Win32::System::SystemServices::{SS_CENTERIMAGE, SS_ENDELLIPSIS,
 
 mod paint;
 mod pane;
+mod preferences;
 mod rounded;
 
 pub const NAV: usize = 60;

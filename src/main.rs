@@ -14,30 +14,25 @@ mod clipboard;
 mod editor;
 mod folder;
 mod hotkey;
-mod icon;
 mod model;
-mod pin;
-mod preferences;
 mod record;
 mod screen;
-mod scroll;
-mod selector;
 mod settings;
-mod theme;
-mod toast;
-const LEAVE: u32 = 0x2a3;
 mod ui;
 use model::*;
+use screen::{scroll, selector::View};
 use std::{
     ptr::null_mut,
     sync::mpsc::{self, Sender},
 };
+use ui::{icon, pin, theme, toast};
 use windows_sys::Win32::{
     Foundation::*,
     Graphics::Gdi::*,
     System::LibraryLoader::GetModuleHandleW,
     UI::{HiDpi::*, Input::KeyboardAndMouse::*, Shell::*, WindowsAndMessaging::*},
 };
+const LEAVE: u32 = 0x2a3;
 const TRAY: u32 = WM_APP + 1;
 const EVENT: u32 = WM_APP + 2;
 const DONE: u32 = WM_APP + 3;
@@ -216,7 +211,6 @@ fn tray(hwnd: HWND, op: u32, state: Tray<'_>) -> bool {
         success
     }
 }
-use selector::View;
 #[derive(Clone, Copy, PartialEq)]
 enum Job {
     Recording,

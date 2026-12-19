@@ -1,5 +1,4 @@
 use super::*;
-use settings::{Page, Settings};
 
 impl App {
     fn conflicts(&self, p: &Settings) -> u8 {
