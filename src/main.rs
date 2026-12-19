@@ -226,6 +226,7 @@ enum Job {
 enum Completion {
     Finished(Job, Result<(), String>, Option<toast::Preview>),
     Review(Shot),
+    Codecs,
 }
 fn confirm_discard(owner: HWND, message: &str) -> bool {
     unsafe {
@@ -329,7 +330,7 @@ impl App {
                 AppendMenuW(menu, MF_STRING, 4, wide(&rec.label()).as_ptr());
                 AppendMenuW(menu, MF_SEPARATOR, 0, null_mut());
             }
-            for (i, title) in [tr!(Region), tr!(Desktop), tr!(Window), tr!(Avi), tr!(Gif)]
+            for (i, title) in [tr!(Region), tr!(Desktop), tr!(Window), tr!(Video), tr!(Gif)]
                 .iter()
                 .enumerate()
             {
@@ -539,7 +540,7 @@ impl App {
         self.recording = Some(Recording {
             stop: tx,
             started: std::time::Instant::now(),
-            format: if gif { "GIF" } else { "AVI" },
+            format: if gif { "GIF" } else { "MP4" },
         });
         tray(self.hwnd, NIM_MODIFY, Tray::Recording(0));
         unsafe {
@@ -590,7 +591,7 @@ impl App {
             let s = image();
             let png = ticket.and_then(|_| clipboard::png(&s));
             let copied = ticket.map_or(Ok(true), |id| {
-                clipboard::copy(owner as _, &s, png.as_deref(), id)
+                clipboard::copy(owner as _, &s, png.as_deref(), id, c.history)
             });
             let saved = if c.save {
                 c.create(kind, "png")
@@ -656,6 +657,7 @@ impl App {
                     self.toast = None;
                     match action {
                         0 => {
+                            let history = self.c.history;
                             let ticket = clipboard::reserve();
                             let owner = self.hwnd as usize;
                             self.worker(move || {
@@ -666,6 +668,7 @@ impl App {
                                         &s,
                                         clipboard::png(&s).as_deref(),
                                         ticket,
+                                        history,
                                     )
                                     .map(drop),
                                     None,
@@ -882,6 +885,12 @@ unsafe fn start() -> Result<(), String> {
             app.jobs -= 1;
             let (job, res, preview) = match completion {
                 Completion::Finished(job, res, preview) => (job, res, preview),
+                Completion::Codecs => {
+                    if let Some(settings) = &app.settings {
+                        settings.refresh_codecs();
+                    }
+                    continue;
+                }
                 Completion::Review(shot) => {
                     app.reviewing = false;
                     if !app.quit {

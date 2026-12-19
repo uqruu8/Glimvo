@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+## 0.8.0 - 2026-12-19
+
+- Added MP4 video recording (H.264/HEVC) via Windows Media Foundation with 30 and 60 FPS options and high-resolution frame pacing.
+- Renamed video recording labels to Record video / تسجيل فيديو.
+- Enabled Win+V Clipboard History by default while keeping redacted captures excluded.
+- Added error mapping, failed-write cleanup and Media Foundation decode tests for MP4 recording.
+
 ## 0.7.0 — 2026-12-19
 
 - Window screenshots and AVI/GIF recordings now request the selected window's own image, even behind other windows. If Windows returns an empty image, Glimvo uses the visible desktop area.

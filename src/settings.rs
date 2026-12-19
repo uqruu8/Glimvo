@@ -20,7 +20,10 @@ const EDGE: i32 = END - 24;
 const CARD_TOP: i32 = 80;
 const CARD_H: i32 = 340;
 const ROW: i32 = CARD_H / 5;
-const SWITCH_ROW: i32 = CARD_H / 4;
+const SWITCH_ROW: i32 = CARD_H / 7;
+const OPTION_W: i32 = 104;
+const CODEC_Y: i32 = CARD_TOP + 5 * SWITCH_ROW + 8;
+const FPS_Y: i32 = CODEC_Y + SWITCH_ROW;
 const NAV_W: i32 = 194;
 const INPUT_Y: [i32; 2] = [220, 328];
 const LANG_W: i32 = 62;
@@ -59,7 +62,8 @@ impl Page {
         match id {
             60..=64 | APPLY | CANCEL => true,
             11 | 12 | 31..=33 | 40..=43 | 80..=83 => self == Self::General,
-            20..=23 => self == Self::Capture,
+            20..=24 | 28..=29 => self == Self::Capture,
+            26..=27 => self == Self::Capture && record::hevc_available(),
             50..=56 => self == Self::Shortcuts,
             70..=79 => self == Self::Appearance,
             _ => false,
@@ -120,6 +124,7 @@ impl Settings {
             (tr!(CopyImage), c.copy),
             (tr!(Save), c.save),
             (tr!(ShowPreview), c.toast),
+            (tr!(History), c.history),
         ]
         .into_iter()
         .enumerate()
@@ -130,12 +135,30 @@ impl Settings {
                 id,
                 [
                     CONTENT + 12,
-                    CARD_TOP + i as i32 * SWITCH_ROW + 5,
+                    CARD_TOP + i as i32 * SWITCH_ROW + 3,
                     END - CONTENT - 24,
-                    SWITCH_ROW - 10,
+                    SWITCH_ROW - 6,
                 ],
             )?;
             theme::mark(p.item(id), on);
+        }
+        for (id, y, labels, second) in [
+            (26, CODEC_Y, ["H.264", "HEVC"], c.hevc),
+            (28, FPS_Y, [tr!(Fps30), tr!(Fps60)], c.fps == 60),
+        ] {
+            for (i, label) in labels.into_iter().enumerate() {
+                p.button(
+                    label,
+                    id + i,
+                    [
+                        EDGE - SEGMENT_PAD - (2 - i as i32) * OPTION_W,
+                        y,
+                        OPTION_W,
+                        32,
+                    ],
+                )?;
+                theme::mark(p.item(id + i), second == (i == 1));
+            }
         }
         for i in 0..5 {
             p.button(
@@ -267,6 +290,12 @@ impl Settings {
         }
         self.redraw();
     }
+    pub unsafe fn refresh_codecs(&self) {
+        if self.page() == Page::Capture {
+            self.show_controls(|id| Page::Capture.shows(id));
+            self.redraw();
+        }
+    }
     unsafe fn redraw(&self) {
         RedrawWindow(
             self.hwnd,
@@ -337,6 +366,7 @@ impl Settings {
         } else {
             match (id, key) {
                 (60..=64, 38 | 40) => (NAV, Page::ALL.len(), id),
+                (26..=29, 37 | 39) => (id & !1, 2, id),
                 (70..=72, 37 | 39) => (MODE, Appearance::SCHEMES.len(), id),
                 (74..=79, 37 | 39) => (COLOR, Appearance::ACCENTS.len(), id),
                 (80..=83, 37 | 39) => (LANG, i18n::LANGUAGES.len(), id),
@@ -410,6 +440,9 @@ impl Settings {
             copy: checked(21),
             save: checked(22),
             toast: checked(23),
+            history: checked(24),
+            hevc: checked(27),
+            fps: if checked(29) { 60 } else { 30 },
         }
     }
     pub unsafe fn read(&self) -> Result<Config, String> {

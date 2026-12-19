@@ -1,151 +1,18 @@
 use super::*;
-use jpeg_encoder::{ColorType, Encoder};
+mod mp4;
+pub use mp4::{hevc_available, probe, probed};
 use std::{
     fs::File,
-    io::{self, BufWriter, Seek, SeekFrom, Write},
+    io::{self, BufWriter, Write},
     sync::mpsc::Receiver,
     time::{Duration, Instant},
 };
-const FPS: u32 = 12;
-const LIMIT: u64 = 1_900_000_000;
 fn check_frame(w: u16, h: u16, gif: bool) -> io::Result<usize> {
     let (max_w, max_h) = if gif { (960, 720) } else { (1920, 1080) };
     if w == 0 || h == 0 || w > max_w || h > max_h {
         return Err(io::Error::other(tr!(TooLarge)));
     }
     Ok(usize::from(w) * usize::from(h))
-}
-fn put(b: &mut Vec<u8>, v: u32) {
-    b.extend(v.to_le_bytes())
-}
-fn header(w: u32, h: u32, n: u32, size: u32, rate: u32) -> Vec<u8> {
-    let mut b = b"RIFF".to_vec();
-    put(&mut b, 216 + size + 8 + n * 16);
-    b.extend(b"AVI LIST");
-    put(&mut b, 192);
-    b.extend(b"hdrlavih");
-    for v in [
-        56,
-        1_000_000_000 / rate,
-        0,
-        0,
-        16,
-        n,
-        0,
-        1,
-        w * h * 4,
-        w,
-        h,
-        0,
-        0,
-        0,
-        0,
-    ] {
-        put(&mut b, v)
-    }
-    b.extend(b"LIST");
-    put(&mut b, 116);
-    b.extend(b"strlstrh");
-    put(&mut b, 56);
-    b.extend(b"vidsMJPG");
-    for v in [
-        0,
-        0,
-        0,
-        1000,
-        rate,
-        0,
-        n,
-        w * h * 4,
-        u32::MAX,
-        0,
-        0,
-        w | (h << 16),
-    ] {
-        put(&mut b, v)
-    }
-    b.extend(b"strf");
-    for v in [40, 40, w, h, 1 | (24 << 16)] {
-        put(&mut b, v)
-    }
-    b.extend(b"MJPG");
-    for v in [w * h * 3, 0, 0, 0, 0] {
-        put(&mut b, v)
-    }
-    b.extend(b"LIST");
-    put(&mut b, 4 + size);
-    b.extend(b"movi");
-    b
-}
-struct Avi<W: Write + Seek> {
-    out: W,
-    w: u16,
-    h: u16,
-    index: Vec<(u32, u32)>,
-    size: u32,
-    buf: Vec<u8>,
-}
-impl<W: Write + Seek> Avi<W> {
-    fn new(mut out: W, w: u16, h: u16) -> io::Result<Self> {
-        check_frame(w, h, false)?;
-        out.write_all(&header(w.into(), h.into(), 0, 0, FPS * 1000))?;
-        Ok(Self {
-            out,
-            w,
-            h,
-            index: vec![],
-            size: 0,
-            buf: vec![],
-        })
-    }
-    fn frame(&mut self, data: &[u8]) -> io::Result<()> {
-        if data.len() != check_frame(self.w, self.h, false)? * 4 {
-            return Err(io::Error::other(tr!(Canvas)));
-        }
-        self.buf.clear();
-        Encoder::new(&mut self.buf, 82)
-            .encode(data, self.w, self.h, ColorType::Bgra)
-            .map_err(io::Error::other)?;
-        self.repeat()
-    }
-    fn repeat(&mut self) -> io::Result<()> {
-        let len = u32::try_from(self.buf.len()).map_err(|_| io::Error::other(tr!(TooLarge)))?;
-        let total = self
-            .size
-            .checked_add(len)
-            .and_then(|n| n.checked_add(8 + len % 2))
-            .ok_or(io::Error::other(tr!(TooLarge)))?;
-        if self.index.len() >= 24000 || u64::from(total) > LIMIT + 32 * 1024 * 1024 {
-            return Err(io::Error::other(tr!(Limit)));
-        }
-        self.out.write_all(b"00dc")?;
-        self.out.write_all(&len.to_le_bytes())?;
-        self.out.write_all(&self.buf)?;
-        if len % 2 == 1 {
-            self.out.write_all(&[0])?
-        }
-        self.index.push((self.size + 4, len));
-        self.size = total;
-        Ok(())
-    }
-    fn finish(mut self, elapsed: Duration) -> io::Result<()> {
-        let n = self.index.len() as u32;
-        self.out.write_all(b"idx1")?;
-        self.out.write_all(&(16 * n).to_le_bytes())?;
-        for (offset, len) in self.index {
-            self.out.write_all(b"00dc")?;
-            self.out.write_all(&16u32.to_le_bytes())?;
-            self.out.write_all(&offset.to_le_bytes())?;
-            self.out.write_all(&len.to_le_bytes())?;
-        }
-        let rate = (n as f64 * 1000. / elapsed.as_secs_f64())
-            .round()
-            .clamp(1., FPS as f64 * 1000.) as u32;
-        self.out.seek(SeekFrom::Start(0))?;
-        self.out
-            .write_all(&header(self.w.into(), self.h.into(), n, self.size, rate))?;
-        self.out.flush()
-    }
 }
 fn palette() -> Vec<u8> {
     (0u16..256)
@@ -213,7 +80,14 @@ fn dimensions(r: Area, gif: bool) -> (u16, u16) {
         (1920. / r.w as f64).min(1080. / r.h as f64)
     }
     .min(1.);
-    let side = |n: i32| ((n as f64 * ratio).round() as u16).max(1);
+    let side = |n: i32| {
+        let scaled = (n as f64 * ratio).round() as u16;
+        if gif {
+            scaled.max(1)
+        } else {
+            scaled.max(16) & !1
+        }
+    };
     (side(r.w), side(r.h))
 }
 pub fn run(
@@ -250,26 +124,86 @@ fn stream(
 ) -> Result<(), String> {
     let mut surface = screen::Surface::new(w.into(), h.into())?;
     grab(&mut surface)?;
-    let ext = if gif { "gif" } else { "avi" };
-    let (file, _) = c.create(ext, ext).map_err(|e| tr!(RecordError, e))?;
-    let mut video = if gif {
-        None
-    } else {
-        Some(
-            Avi::new(
-                BufWriter::new(file.try_clone().map_err(|e| tr!(RecordError, e))?),
-                w,
-                h,
-            )
-            .map_err(|e| tr!(RecordError, e))?,
-        )
-    };
-    let mut animation = if gif {
-        Some(Animation::new(file, w, h).map_err(|e| tr!(RecordError, e))?)
-    } else {
-        None
-    };
-    let period = Duration::from_secs_f64(1. / if gif { 10. } else { FPS as f64 });
+    if !gif {
+        struct Pacer(windows_sys::Win32::Foundation::HANDLE);
+        impl Pacer {
+            fn new() -> Self {
+                use windows_sys::Win32::System::Threading::{
+                    CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, CreateWaitableTimerExW,
+                    TIMER_MODIFY_STATE,
+                };
+                const SYNCHRONIZE: u32 = 0x0010_0000;
+                let h = unsafe {
+                    CreateWaitableTimerExW(
+                        std::ptr::null(),
+                        std::ptr::null(),
+                        CREATE_WAITABLE_TIMER_HIGH_RESOLUTION,
+                        SYNCHRONIZE | TIMER_MODIFY_STATE,
+                    )
+                };
+                Self(h)
+            }
+            fn wait(&self, stop: &Receiver<()>, d: Duration) -> bool {
+                if !self.0.is_null() && !d.is_zero() {
+                    use windows_sys::Win32::System::Threading::{
+                        INFINITE, SetWaitableTimer, WaitForSingleObject,
+                    };
+                    let due = -((d.as_nanos() / 100).max(1) as i64);
+                    unsafe {
+                        if SetWaitableTimer(self.0, &due, 0, None, std::ptr::null(), 0) != 0 {
+                            WaitForSingleObject(self.0, INFINITE);
+                            return !matches!(
+                                stop.try_recv(),
+                                Err(std::sync::mpsc::TryRecvError::Empty)
+                            );
+                        }
+                    }
+                }
+                !matches!(
+                    stop.recv_timeout(d),
+                    Err(std::sync::mpsc::RecvTimeoutError::Timeout)
+                )
+            }
+        }
+        impl Drop for Pacer {
+            fn drop(&mut self) {
+                if !self.0.is_null() {
+                    unsafe {
+                        windows_sys::Win32::Foundation::CloseHandle(self.0);
+                    }
+                }
+            }
+        }
+
+        let video = mp4::Video::new(&c, w, h)?;
+        let pacer = Pacer::new();
+        let start = Instant::now();
+        let mut index = 0;
+        let result = loop {
+            if let Err(e) = video.write(surface.bytes(), index) {
+                break Err(tr!(RecordError, e));
+            }
+            let next = Duration::from_nanos((index + 1) * 1_000_000_000 / u64::from(c.fps));
+            if pacer.wait(&stop, next.saturating_sub(start.elapsed())) {
+                break Ok(());
+            }
+            if start.elapsed().as_secs() >= 1800 {
+                break Err(tr!(Limit).into());
+            }
+            if let Err(e) = grab(&mut surface) {
+                break Err(e);
+            }
+            let elapsed = start.elapsed().as_nanos() as u64;
+            index = (index + 1).max((elapsed * u64::from(c.fps) + 500_000_000) / 1_000_000_000);
+        };
+        video.finish().map_err(|e| tr!(RecordError, e))?;
+        return result;
+    }
+    let mut animation = c
+        .create("gif", "gif")
+        .and_then(|(file, _)| Animation::new(file, w, h))
+        .map_err(|e| tr!(RecordError, e))?;
+    let period = Duration::from_millis(100);
     let start = Instant::now();
     let mut failure = None;
     let mut previous = vec![];
@@ -278,26 +212,15 @@ fn stream(
     let mut next = start;
     loop {
         let now = Instant::now();
-        if let Some(v) = &mut video {
-            if previous == surface.bytes() {
-                v.repeat()
-            } else {
-                previous.clear();
-                previous.extend_from_slice(surface.bytes());
-                v.frame(&previous)
+        index_pixels(surface.bytes(), &mut pixels);
+        if previous != pixels {
+            if !previous.is_empty() {
+                animation
+                    .frame(&previous, now - since)
+                    .map_err(|e| tr!(RecordError, e))?
             }
-            .map_err(|e| tr!(RecordError, e))?
-        }
-        if let Some(a) = &mut animation {
-            index_pixels(surface.bytes(), &mut pixels);
-            if previous != pixels {
-                if !previous.is_empty() {
-                    a.frame(&previous, now - since)
-                        .map_err(|e| tr!(RecordError, e))?
-                }
-                since = now;
-                std::mem::swap(&mut previous, &mut pixels);
-            }
+            since = now;
+            std::mem::swap(&mut previous, &mut pixels);
         }
         next = (next + period).max(Instant::now());
         let done = !matches!(
@@ -307,9 +230,7 @@ fn stream(
         if done {
             break;
         }
-        if video.as_ref().is_some_and(|v| v.size as u64 >= LIMIT)
-            || start.elapsed().as_secs() >= if gif { 120 } else { 1800 }
-        {
+        if start.elapsed().as_secs() >= 120 {
             failure = Some(tr!(Limit).into());
             break;
         }
@@ -318,14 +239,10 @@ fn stream(
             break;
         }
     }
-    if let Some(v) = video {
-        v.finish(start.elapsed()).map_err(|e| tr!(RecordError, e))?
-    }
-    if let Some(mut a) = animation {
-        a.frame(&previous, since.elapsed())
-            .map_err(|e| tr!(RecordError, e))?;
-        a.finish().map_err(|e| tr!(RecordError, e))?
-    }
+    animation
+        .frame(&previous, since.elapsed())
+        .map_err(|e| tr!(RecordError, e))?;
+    animation.finish().map_err(|e| tr!(RecordError, e))?;
     failure.map_or(Ok(()), Err)
 }
 #[cfg(test)]
@@ -336,24 +253,17 @@ mod tests {
         assert!(check_frame(0, 5, true).is_err());
         assert!(check_frame(961, 720, true).is_err());
         assert!(check_frame(65535, 65535, false).is_err());
-        let mut avi = Avi::new(std::io::Cursor::new(vec![]), 8, 8).unwrap();
-        assert!(avi.frame(&[]).is_err());
-        avi.size = u32::MAX;
-        assert!(avi.repeat().is_err());
     }
     #[test]
-    fn avi_layout() {
-        let mut bytes = std::io::Cursor::new(vec![]);
-        let mut avi = Avi::new(&mut bytes, 7, 9).unwrap();
-        avi.frame(&[123; 252]).unwrap();
-        avi.finish(Duration::from_millis(100)).unwrap();
-        let b = bytes.into_inner();
-        assert_eq!(&b[220..228], b"movi00dc");
+    fn video_chroma_alignment() {
         assert_eq!(
-            u32::from_le_bytes(b[4..8].try_into().unwrap()) as usize,
-            b.len() - 8
+            dimensions(Area::between((0, 0), (139, 47)), false),
+            (138, 46)
         );
-        assert_eq!(&b[b.len() - 24..b.len() - 20], b"idx1");
+        assert_eq!(
+            dimensions(Area::between((0, 0), (3839, 2161)), false),
+            (1918, 1080)
+        );
     }
     #[test]
     fn bounds() {
@@ -385,17 +295,15 @@ mod tests {
                     .as_millis()
             ));
         std::fs::create_dir_all(&dir).unwrap();
-        let mut avi =
-            Avi::new(File::create_new(dir.join("sample.avi")).unwrap(), 320, 180).unwrap();
         let mut gif =
             Animation::new(File::create_new(dir.join("sample.gif")).unwrap(), 320, 180).unwrap();
         for i in 0..12 {
             let data = [32, 128, i * 20, 0].repeat(320 * 180);
-            avi.frame(&data).unwrap();
+
             gif.frame(&indexed(&data), Duration::from_millis(100))
                 .unwrap()
         }
-        avi.finish(Duration::from_secs(1)).unwrap();
+
         gif.finish().unwrap();
         for is_gif in [true, false] {
             let c = Config {
@@ -412,6 +320,7 @@ mod tests {
                 }
                 let color = if count <= 4 { 0 } else { 255 };
                 surface.load(&Shot {
+                    redacted: false,
                     w: 320,
                     h: 180,
                     data: [0, 0, color, 0].repeat(320 * 180),
@@ -432,6 +341,7 @@ mod tests {
                     return Err("test interruption".into());
                 }
                 s.load(&Shot {
+                    redacted: false,
                     w: 64,
                     h: 48,
                     data: [0, frames * 60, 55, 0].repeat(64 * 48),
@@ -447,5 +357,123 @@ mod tests {
             frames += 1
         }
         assert_eq!(frames, 2);
+        let d = mp4::verify_mp4(&dir.join("stream.mp4")).unwrap();
+        assert_eq!((d.width, d.height, d.frames), (320, 180, 8));
+        assert!(
+            d.pixels[0][2] < 25 && d.pixels[7][2] > 220,
+            "{:?}",
+            d.pixels
+        );
+        let d = mp4::verify_mp4(&dir.join("interrupted.mp4")).unwrap();
+        assert_eq!((d.width, d.height, d.frames), (64, 48, 3));
+
+        let c60 = Config {
+            dir: dir.clone(),
+            pattern: "stream60".into(),
+            fps: 60,
+            ..Default::default()
+        };
+        let (tx, rx) = std::sync::mpsc::channel();
+        let mut count = 0;
+        stream(c60, (320, 180), false, rx, |surface| {
+            count += 1;
+            if count == 12 {
+                tx.send(()).unwrap()
+            }
+            surface.load(&Shot {
+                redacted: false,
+                w: 320,
+                h: 180,
+                data: [0, 200, 0, 0].repeat(320 * 180),
+            })
+        })
+        .unwrap();
+        assert_eq!(count, 12);
+        let d = mp4::verify_mp4(&dir.join("stream60.mp4")).unwrap();
+        assert_eq!((d.width, d.height), (320, 180));
+        assert!(
+            d.frames >= 12,
+            "expected >= 12 frames at 60 FPS, got {}",
+            d.frames
+        );
+        assert!(d.pixels[0][1] > 180, "{:?}", d.pixels);
+
+        mp4::probe();
+        println!("HEVC encoder available: {}", mp4::hevc_available());
+        let chevc = Config {
+            dir: dir.clone(),
+            pattern: "hevc".into(),
+            hevc: true,
+            ..Default::default()
+        };
+        let (tx, rx) = std::sync::mpsc::channel();
+        let mut count = 0;
+        stream(chevc, (160, 120), false, rx, |surface| {
+            count += 1;
+            if count == 6 {
+                tx.send(()).unwrap()
+            }
+            surface.load(&Shot {
+                redacted: false,
+                w: 160,
+                h: 120,
+                data: [220, 40, 20, 0].repeat(160 * 120),
+            })
+        })
+        .unwrap();
+        let d = mp4::verify_mp4(&dir.join("hevc.mp4")).unwrap();
+        assert_eq!((d.width, d.height), (160, 120));
+        assert!(
+            d.frames >= 6,
+            "expected >= 6 frames for HEVC/fallback, got {}",
+            d.frames
+        );
+
+        for fps in [30u32, 60] {
+            let name = format!("timed_{fps}");
+            let cfg = Config {
+                dir: dir.clone(),
+                pattern: name.clone(),
+                fps,
+                ..Default::default()
+            };
+            let (tx, rx) = std::sync::mpsc::channel();
+            let mut frames_written = 0u64;
+            let mut started_at = None;
+            let mut data = [40, 90, 180, 0].repeat(640 * 360);
+            stream(cfg, (640, 360), false, rx, |surface| {
+                frames_written += 1;
+                if frames_written == 2 {
+                    started_at = Some(Instant::now());
+                } else if started_at.is_some_and(|t| t.elapsed() >= Duration::from_secs(2)) {
+                    let _ = tx.send(());
+                }
+                let x = ((frames_written as usize * 17) % 600) * 4;
+                for y in 0..360 {
+                    let row = y * 640 * 4;
+                    data[row + x..row + x + 16].fill(255);
+                }
+                surface.load(&Shot {
+                    redacted: false,
+                    w: 640,
+                    h: 360,
+                    data: data.clone(),
+                })
+            })
+            .unwrap();
+            let wall = started_at.unwrap().elapsed();
+            let p = dir.join(format!("{name}.mp4"));
+            let bytes = std::fs::metadata(&p).unwrap().len();
+            let d = mp4::verify_mp4(&p).unwrap();
+            assert!((d.width, d.height) == (640, 360) && d.frames >= fps as usize);
+            println!(
+                "timed {fps}fps: rec={:.2}s grabbed={frames_written} decoded={} last_ts={:.3}s size={bytes} B ({}x{})",
+                wall.as_secs_f64(),
+                d.frames,
+                d.last_ts as f64 / 10_000_000.,
+                d.width,
+                d.height,
+            );
+        }
     }
 }

@@ -18,6 +18,7 @@ fn editor_resource_cycles() {
         };
         let cycle = || {
             let shot = Shot {
+                redacted: false,
                 w: 100,
                 h: 100,
                 data: [4, 18, 95, 0].repeat(10000),
@@ -274,6 +275,7 @@ fn tracked_recording_window() {
         let mut output = screen::Surface::new(120, 80).unwrap();
         output
             .load(&Shot {
+                redacted: false,
                 w: 120,
                 h: 80,
                 data: vec![255; 120 * 80 * 4],
@@ -528,6 +530,7 @@ fn native_controls_and_dib() {
 
         assert_eq!(panel.read().unwrap(), config);
         let shot = Shot {
+            redacted: false,
             w: 100,
             h: 100,
             data: [4, 18, 95, 0].repeat(10000),
@@ -637,6 +640,7 @@ fn native_controls_and_dib() {
             let hwnd = window("Keys", WS_POPUP, WS_EX_TOOLWINDOW, r).unwrap();
             let mut shot = screen::Surface::new(r.w, r.h).unwrap();
             shot.load(&Shot {
+                redacted: false,
                 w: r.w,
                 h: r.h,
                 data: [35, 11, 0, 0].repeat(10000),
@@ -762,6 +766,7 @@ unsafe fn verify_interactions() {
     }
     hotkey::clear(hidden);
     let sample = Arc::new(Shot {
+        redacted: false,
         w: 48,
         h: 32,
         data: [205, 20, 132, 0].repeat(48 * 32),
@@ -783,6 +788,12 @@ unsafe fn verify_interactions() {
         app.settings.as_ref().unwrap().read().unwrap().keys,
         hotkey::DEFAULTS
     );
+    assert!(app.settings.as_ref().unwrap().draft().history);
+    app.preference_event(WM_COMMAND, 24).unwrap();
+    app.preference_event(WM_COMMAND, 29).unwrap();
+    let draft = app.settings.as_ref().unwrap().read().unwrap();
+    assert!(!draft.history);
+    assert_eq!(draft.fps, 60);
     app.preference_event(WM_COMMAND, 23).unwrap();
     assert!(!app.settings.as_ref().unwrap().read().unwrap().toast);
     let mut toast = toast::Toast::new(toast::Preview {
@@ -850,6 +861,7 @@ unsafe fn verify_export_retry(ed: editor::Editor) {
 #[test]
 fn png_round_trip() {
     let s = Shot {
+        redacted: false,
         w: 2,
         h: 1,
         data: vec![23, 45, 67, 0, 1, 2, 3, 0],

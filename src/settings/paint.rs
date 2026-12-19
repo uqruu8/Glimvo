@@ -475,11 +475,7 @@ impl Canvas<'_> {
             c.muted,
             DT_LEFT,
         );
-        let heading = if page == Page::Capture {
-            tr!(After)
-        } else {
-            page.title()
-        };
+        let heading = page.title();
         self.text(
             heading,
             self.bounds([CONTENT, 16, 320, 48]),
@@ -530,16 +526,30 @@ impl Canvas<'_> {
                 );
             }
             Page::Capture => {
-                for i in 1..4 {
+                for i in 1..7 {
                     self.line(CARD_TOP + i * SWITCH_ROW);
                 }
+                self.label(tr!(Codec), [INSET, CODEC_Y, 230, 32]);
+                if record::hevc_available() {
+                    self.track(CODEC_Y, OPTION_W * 2, 32);
+                } else {
+                    self.text(
+                        "H.264",
+                        self.bounds([EDGE - 110, CODEC_Y, 110, 32]),
+                        &f.medium,
+                        c.ink,
+                        DT_RIGHT,
+                    );
+                }
+                self.label(tr!(Rate), [INSET, FPS_Y, 230, 32]);
+                self.track(FPS_Y, OPTION_W * 2, 32);
             }
             Page::Shortcuts => {
                 for (i, name) in [
                     tr!(Region),
                     tr!(Desktop),
                     tr!(WindowShortcut),
-                    tr!(Avi),
+                    tr!(Video),
                     tr!(Gif),
                 ]
                 .into_iter()
@@ -605,8 +615,10 @@ impl Canvas<'_> {
             _ => c.card,
         };
         self.fill(self.rect, bg);
-        if matches!(id, 70..=72 | 80..=83) {
-            let (first, count, width) = if id >= LANG {
+        if matches!(id, 26..=29 | 70..=72 | 80..=83) {
+            let (first, count, width) = if id < MODE {
+                (id & !1, 2, OPTION_W)
+            } else if id >= LANG {
                 (LANG, i18n::LANGUAGES.len(), LANG_W)
             } else {
                 (MODE, Appearance::SCHEMES.len(), MODE_W)
@@ -668,7 +680,7 @@ impl Canvas<'_> {
                     );
                 }
             }
-            20..=23 => {
+            20..=24 => {
                 let fill = if down {
                     blend(bg, c.accent, 13)
                 } else if hover {
@@ -677,23 +689,7 @@ impl Canvas<'_> {
                     bg
                 };
                 self.round(self.rect, 10, fill, border(fill));
-                let hint = match id {
-                    20 => tr!(ReviewHint),
-                    23 => tr!(PreviewHint),
-                    _ => "",
-                };
-                if hint.is_empty() {
-                    self.label(&label, [12, 0, w - 90, h]);
-                } else {
-                    self.label(&label, [12, h / 2 - 24, w - 90, 24]);
-                    self.text(
-                        hint,
-                        self.bounds([12, h / 2 + 2, w - 90, 22]),
-                        &f.small,
-                        c.muted,
-                        DT_LEFT,
-                    );
-                }
+                self.label(&label, [12, 0, w - 90, h]);
                 let track = if selected {
                     c.primary(hover, down)
                 } else {
@@ -712,8 +708,8 @@ impl Canvas<'_> {
                     thumb,
                 );
             }
-            70..=72 | 80..=83 => {
-                let active = if id >= LANG {
+            26..=29 | 70..=72 | 80..=83 => {
+                let active = if !(MODE..LANG).contains(&id) {
                     selected
                 } else {
                     skin.look.get().scheme as usize == id - MODE

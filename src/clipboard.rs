@@ -161,22 +161,29 @@ impl Open {
     }
 }
 
-pub fn copy(owner: HWND, shot: &Shot, png: Option<&[u8]>, ticket: u64) -> Result<bool, String> {
+pub fn copy(
+    owner: HWND,
+    shot: &Shot,
+    png: Option<&[u8]>,
+    ticket: u64,
+    history_enabled: bool,
+) -> Result<bool, String> {
     let classic = dib(shot, false)?;
     let modern = (shot.data.len() <= EXTRA_FORMAT_LIMIT)
         .then(|| dib(shot, true).ok())
         .flatten();
     let portable =
         png.and_then(|bytes| Block::new(bytes.len(), |dest| dest.copy_from_slice(bytes)).ok());
-    let privacy = PRIVATE.map(|name| {
+    let exclude = !history_enabled || shot.redacted;
+    let privacy = |name| -> Result<_, String> {
         let format = unsafe { RegisterClipboardFormatW(name) };
-        (format, Block::new(size_of::<u32>(), |_| {}))
-    });
-    let [(history, no_history), (cloud, no_cloud)] = privacy;
-    let (no_history, no_cloud) = (no_history?, no_cloud?);
-    if owner.is_null() || history == 0 || cloud == 0 {
-        return Err(tr!(ClipboardBusy).into());
-    }
+        if owner.is_null() || format == 0 {
+            return Err(tr!(ClipboardBusy).into());
+        }
+        Ok((format, Block::new(size_of::<u32>(), |_| {})?))
+    };
+    let history = exclude.then(|| privacy(PRIVATE[0])).transpose()?;
+    let (cloud, no_cloud) = privacy(PRIVATE[1])?;
     let _guard = Open::acquire(owner)?;
     if ticket != LATEST.load(Ordering::Relaxed) {
         return Ok(false);
@@ -184,7 +191,9 @@ pub fn copy(owner: HWND, shot: &Shot, png: Option<&[u8]>, ticket: u64) -> Result
     if unsafe { EmptyClipboard() } == 0 {
         return Err(tr!(ClipboardBusy).into());
     }
-    no_history.publish(history)?;
+    if let Some((format, block)) = history {
+        block.publish(format)?;
+    }
     no_cloud.publish(cloud)?;
     classic.publish(CF_DIB.into())?;
     if let Some(block) = modern {
@@ -220,6 +229,7 @@ mod tests {
     #[test]
     fn opaque_dib_and_png() {
         let shot = Shot {
+            redacted: false,
             w: 3,
             h: 2,
             data: vec![
@@ -294,8 +304,9 @@ mod tests {
         assert!(!owner.is_null());
         let locked = Open::acquire(owner).unwrap();
         let hwnd = owner as usize;
+        let mut private = shot.duplicate().unwrap();
         let worker = std::thread::spawn(move || {
-            copy(hwnd as _, &shot, png(&shot).as_deref(), reserve()).unwrap()
+            copy(hwnd as _, &shot, png(&shot).as_deref(), reserve(), true).unwrap()
         });
         std::thread::sleep(std::time::Duration::from_millis(180));
         drop(locked);
@@ -319,6 +330,19 @@ mod tests {
             ] {
                 assert_eq!(read(GetClipboardData(id), expected.len()), expected);
             }
+            assert_eq!(
+                IsClipboardFormatAvailable(RegisterClipboardFormatW(PRIVATE[0])),
+                0
+            );
+            assert_eq!(
+                read(GetClipboardData(RegisterClipboardFormatW(PRIVATE[1])), 4),
+                [0; 4]
+            );
+        }
+        for redacted in [false, true] {
+            private.redacted = redacted;
+            assert!(copy(owner, &private, None, reserve(), redacted).unwrap());
+            let _guard = Open::acquire(owner).unwrap();
             for flag in PRIVATE {
                 assert_eq!(
                     read(GetClipboardData(RegisterClipboardFormatW(flag)), 4),

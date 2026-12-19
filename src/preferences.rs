@@ -156,6 +156,12 @@ impl App {
             (WM_COMMAND, 60..=64, 0) => {
                 p.switch(Page::ALL[id - settings::NAV]);
                 SetFocus(GetDlgItem(p.hwnd, id as _));
+                if p.page() == Page::Capture && !record::probed() {
+                    self.worker(|| {
+                        record::probe();
+                        Completion::Codecs
+                    })?;
+                }
             }
             (WM_COMMAND, 70..=79, 0) => p.appearance(id),
             (WM_COMMAND, ui::BROWSE, 0) => {
@@ -165,9 +171,13 @@ impl App {
             }
             (WM_COMMAND, ui::OPEN, 0) => folder::open(&p.draft().dir)?,
             (WM_COMMAND, 40..=42, 0) => p.insert(ui::CHIPS[id - 40]),
-            (WM_COMMAND, 20..=23, 0) => {
+            (WM_COMMAND, 20..=24, 0) => {
                 let checked = theme::selected(p.item(id));
                 theme::mark(p.item(id), !checked);
+            }
+            (WM_COMMAND, 26..=29, 0) => {
+                theme::mark(p.item(id), true);
+                theme::mark(p.item(id ^ 1), false);
             }
             (WM_COMMAND, 50..=54, 0) => {
                 hotkey::clear(self.hwnd);

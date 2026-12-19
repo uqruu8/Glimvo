@@ -1,18 +1,18 @@
 **English** | [العربية](README.ar.md)
 
-# Glimvo 0.7.0
+# Glimvo 0.8.0
 
 Glimvo is a small, offline screen capture and recording app for Windows 10 and 11 x64. It lives in the system tray so you can grab a screenshot, mark it up and paste it without opening a separate editor. The app is written entirely in Rust and uses native Windows APIs. No account, uploads or telemetry.
 
 ## Download
 
-**[Install Glimvo](https://github.com/uqruu8/Glimvo/releases/download/v0.7.0/Glimvo-0.7.0-setup-x64.exe)** (recommended) · **[Run the portable EXE](https://github.com/uqruu8/Glimvo/releases/download/v0.7.0/Glimvo-0.7.0-portable-x64.exe)**
+**[Install Glimvo](https://github.com/uqruu8/Glimvo/releases/download/v0.8.0/Glimvo-0.8.0-setup-x64.exe)** (recommended) · **[Run the portable EXE](https://github.com/uqruu8/Glimvo/releases/download/v0.8.0/Glimvo-0.8.0-portable-x64.exe)**
 
 The installer adds a Start menu shortcut for your account. Desktop and startup shortcuts are optional. The portable version runs from one file in a writable folder. It creates `glimvo.ini` beside the EXE when you first apply settings or change language.
 
-Exit Glimvo before upgrading. Both downloads are unsigned. Check your file against [SHA256SUMS.txt](https://github.com/uqruu8/Glimvo/releases/download/v0.7.0/SHA256SUMS.txt).
+Exit Glimvo before upgrading. Both downloads are unsigned. Check your file against [SHA256SUMS.txt](https://github.com/uqruu8/Glimvo/releases/download/v0.8.0/SHA256SUMS.txt).
 
-**Measured on Windows 10** · 687 KiB portable EXE · 8.77 MiB idle working set after launch · 0 ms CPU over five seconds · no idle timers. Memory use varies with the display and open tools.
+**Measured on Windows 10** · 624 KiB portable EXE · 8.77 MiB idle working set after launch · 0 ms CPU over five seconds · no idle timers. Memory use varies with the display and open tools.
 
 ## Quick start
 

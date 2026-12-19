@@ -24,6 +24,7 @@ fn redact(s: &mut Shot, r: Area) {
     }) else {
         return;
     };
+    s.redacted = true;
     for y in r.y..r.y + r.h {
         let i = ((y * s.w + r.x) * 4) as usize;
         let row = &mut s.data[i..i + r.w as usize * 4];
@@ -384,7 +385,7 @@ impl Editor {
             self.redo.clear();
             return Ok(());
         }
-        let next = match self.tool {
+        let mut next = match self.tool {
             CROP => self.shot.crop(r).ok_or(tr!(InvalidCrop))?,
             PIXEL => {
                 let mut next = self.shot.duplicate()?;
@@ -410,6 +411,7 @@ impl Editor {
                 })?
             }
         };
+        next.redacted |= self.shot.redacted;
         let next = Arc::new(next);
         self.redo.clear();
         self.undo.push_back(std::mem::replace(&mut self.shot, next));
@@ -524,17 +526,21 @@ mod tests {
     #[test]
     fn redaction_is_opaque_and_clipped() {
         let mut s = Shot {
+            redacted: false,
             w: 3,
             h: 2,
             data: vec![245; 24],
         };
         redact(&mut s, Area::between((1, 1), (8, 4)));
+        assert!(s.redacted && s.duplicate().unwrap().redacted);
+        assert!(s.crop(Area::between((0, 0), (1, 1))).unwrap().redacted);
         assert_eq!(&s.data[..16], &[245; 16]);
         assert_eq!(&s.data[16..], &[0; 8]);
     }
     #[test]
     fn redacted_png_contains_only_black() {
         let mut s = Shot {
+            redacted: false,
             w: 2,
             h: 1,
             data: vec![65, 91, 88, 255, 90, 25, 14, 255],
@@ -552,6 +558,7 @@ mod tests {
     #[test]
     fn pixel_bounds() {
         let mut s = Shot {
+            redacted: false,
             w: 3,
             h: 1,
             data: vec![0, 0, 4, 0, 200, 20, 6, 0, 8, 9, 10, 0],

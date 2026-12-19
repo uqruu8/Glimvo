@@ -80,6 +80,7 @@ mod tests {
             data.extend([i as u8; 80])
         }
         Shot {
+            redacted: false,
             w: 20,
             h: 100,
             data,

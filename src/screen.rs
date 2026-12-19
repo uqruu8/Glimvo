@@ -382,6 +382,7 @@ impl Surface {
         let mut data = Vec::new();
         self.copy_region(r, &mut data)?;
         Ok(Shot {
+            redacted: false,
             w: r.w,
             h: r.h,
             data,
@@ -451,6 +452,7 @@ mod tests {
         let client = Area::between((1, 2), (7, 5));
         for value in [0, 255] {
             let mut shot = Shot {
+                redacted: false,
                 w: 8,
                 h: 6,
                 data: [value, value, value, 117].repeat(48),

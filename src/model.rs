@@ -38,6 +38,7 @@ impl Area {
     }
 }
 pub struct Shot {
+    pub redacted: bool,
     pub w: i32,
     pub h: i32,
     pub data: Vec<u8>,
@@ -68,6 +69,7 @@ impl Shot {
         Ok(Self {
             w: self.w,
             h: self.h,
+            redacted: self.redacted,
             data,
         })
     }
@@ -88,6 +90,7 @@ impl Shot {
         Some(Self {
             w: r.w,
             h: r.h,
+            redacted: self.redacted,
             data,
         })
     }
@@ -176,6 +179,9 @@ pub struct Config {
     pub dir: PathBuf,
     pub pattern: String,
     pub copy: bool,
+    pub history: bool,
+    pub fps: u32,
+    pub hevc: bool,
     pub save: bool,
     pub toast: bool,
     pub edit: bool,
@@ -193,6 +199,9 @@ impl Default for Config {
                 .join("Glimvo"),
             pattern: "{date}_{time}_{kind}".into(),
             copy: true,
+            history: true,
+            fps: 30,
+            hevc: false,
             save: true,
             toast: true,
             edit: false,
@@ -320,7 +329,8 @@ impl Config {
     }
     pub fn validate(&self) -> Result<(), String> {
         self.bindings()?;
-        if self.keys.len() > 256
+        if !matches!(self.fps, 30 | 60)
+            || self.keys.len() > 256
             || self.keys.contains(['\r', '\n'])
             || self.language.contains(['\r', '\n', '\0'])
         {
@@ -336,7 +346,17 @@ impl Config {
         Ok(())
     }
     pub fn create(&self, kind: &str, ext: &str) -> io::Result<(File, PathBuf)> {
-        if !valid_folder(&self.dir) || !matches!(ext, "png" | "avi" | "gif") {
+        self.create_with(kind, ext, |path| {
+            OpenOptions::new().create_new(true).write(true).open(path)
+        })
+    }
+    pub fn create_with<T>(
+        &self,
+        kind: &str,
+        ext: &str,
+        open: impl Fn(&Path) -> io::Result<T>,
+    ) -> io::Result<(T, PathBuf)> {
+        if !valid_folder(&self.dir) || !matches!(ext, "png" | "mp4" | "gif") {
             return Err(io::Error::other(tr!(FolderPath)));
         }
         let name = stem(&self.pattern, kind, now()).map_err(io::Error::other)?;
@@ -348,7 +368,7 @@ impl Config {
                 format!("_{i}")
             };
             let path = self.dir.join(format!("{name}{suffix}.{ext}"));
-            match retry_io(|| OpenOptions::new().create_new(true).write(true).open(&path)) {
+            match retry_io(|| open(&path)) {
                 Ok(f) => return Ok((f, path)),
                 Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
                 Err(e) => return Err(e),
@@ -358,7 +378,7 @@ impl Config {
     }
     pub fn encode(&self) -> String {
         let mut text = format!(
-            "{}\n{}\n{}\n{} {} {} {}\n{}\n",
+            "{}\n{}\n{}\n{} {} {} {} {} {} {}\n{}\n",
             self.dir.display(),
             self.pattern,
             self.keys,
@@ -366,6 +386,9 @@ impl Config {
             self.save,
             self.edit,
             self.toast,
+            self.history,
+            self.fps,
+            self.hevc,
             self.language
         );
         self.appearance.append(&mut text);
@@ -415,6 +438,9 @@ impl Config {
             save: flags.next()?.parse().ok()?,
             edit: flags.next()?.parse().ok()?,
             toast: flags.next().unwrap_or("true").parse().ok()?,
+            history: flags.next().unwrap_or("true").parse().ok()?,
+            fps: flags.next().unwrap_or("30").parse().ok()?,
+            hevc: flags.next().unwrap_or("false").parse().ok()?,
         };
         if flags.next().is_some() || it.any(|s| !s.is_empty()) {
             return None;
@@ -458,6 +484,21 @@ mod tests {
         assert!(Config::parse(&format!("{raw}extra")).is_none());
         assert!(Config::parse(&"x".repeat(MAX_SETTINGS as usize + 1)).is_none());
         assert!(Config::parse(&raw.replace("true", "true\0")).is_none());
+    }
+    #[test]
+    fn recording_preferences() {
+        let c = Config::default();
+        let old = c.encode().replace(" true 30 false\n", "\n");
+        assert_eq!(Config::parse(&old), Some(c.clone()));
+        assert!(c.history && !c.hevc && c.fps == 30);
+        let custom = Config {
+            history: false,
+            fps: 60,
+            hevc: true,
+            ..c
+        };
+        assert_eq!(Config::parse(&custom.encode()), Some(custom.clone()));
+        assert!(Config::parse(&custom.encode().replace(" 60 ", " 120 ")).is_none());
     }
     #[test]
     fn appearance_round_trip() {
@@ -507,6 +548,7 @@ mod tests {
             assert!(pixel_bytes(w, h).is_none())
         }
         let bad = Shot {
+            redacted: false,
             w: 4,
             h: 2,
             data: vec![9; 4],
@@ -604,6 +646,7 @@ mod tests {
     #[test]
     fn stride() {
         let s = Shot {
+            redacted: false,
             w: 2,
             h: 2,
             data: (0..16).collect(),
