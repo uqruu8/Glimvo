@@ -2,12 +2,20 @@
 
 ## Unreleased
 
+## 1.0.0 - 2026-12-19
+
+- First stable release for Windows 10 and 11 x64. The portable EXE is 579.5 KiB (593,408 bytes).
+- Fixed **Open captures** in the tray menu during a scrolling capture.
+- Clarified capture, drawing and folder errors in English and Arabic.
+- GIF recording checks the frame dimensions once at the start.
+- Grouped the Windows source files by feature and refreshed both guides and Settings screenshots.
+
 ## 0.9.0 - 2026-12-19
 
 - GIFs now save only the area that changed between frames, which reduces file size for small movements.
 - GIFs preserve exact colors when the recorded area or the changed rectangle has up to 256 colors. An adaptive palette reduces banding in darker scenes with more colors.
 - Fixed MP4 recording for narrow selections that Windows encoders could reject.
-- Reduced the size of the Windows executable.
+- Reduced the portable EXE from 624 KiB to 579 KiB (592,896 bytes).
 - Corrected the recording limits and clipboard history guidance. Moved the project guides to `docs/` and updated their links.
 
 ## 0.8.0 - 2026-12-19

@@ -4,15 +4,15 @@
 
 Glimvo is a small, offline screen capture and recording app for Windows 10 and 11 x64. It lives in the system tray so you can grab a screenshot, mark it up and paste it without opening a separate editor. The app is written entirely in Rust and uses native Windows APIs. No account, uploads or telemetry.
 
-## Download Glimvo 0.8.0
+## Download Glimvo 1.0.0
 
-**[Install Glimvo](https://github.com/uqruu8/Glimvo/releases/download/v0.8.0/Glimvo-0.8.0-setup-x64.exe)** (recommended) · **[Run the portable EXE](https://github.com/uqruu8/Glimvo/releases/download/v0.8.0/Glimvo-0.8.0-portable-x64.exe)**
+**[Install Glimvo for Windows x64](https://github.com/uqruu8/Glimvo/releases/download/v1.0.0/Glimvo-1.0.0-setup-x64.exe)** (recommended) · **[Portable EXE](https://github.com/uqruu8/Glimvo/releases/download/v1.0.0/Glimvo-1.0.0-portable-x64.exe)** · [SHA-256](https://github.com/uqruu8/Glimvo/releases/download/v1.0.0/SHA256SUMS.txt)
 
 The installer adds a Start menu shortcut for your account. Desktop and startup shortcuts are optional. The portable version runs from one file in a writable folder. It creates `glimvo.ini` beside the EXE when you first apply settings or change language.
 
-Exit Glimvo before upgrading. Both downloads are unsigned. Check your file against [SHA256SUMS.txt](https://github.com/uqruu8/Glimvo/releases/download/v0.8.0/SHA256SUMS.txt).
+Exit Glimvo before upgrading. Both files are unsigned. You can check the SHA-256 hash of your download against the list above.
 
-**[0.9.0](CHANGELOG.md) built from source on Windows 10** · 580 KiB EXE · about 8 MiB idle working set · 0 ms CPU over five seconds · no idle timers. Memory use varies with the display and open tools.
+The portable EXE is **579.5 KiB** (593,408 bytes). On Windows 10, Glimvo used about 8 MiB of memory at idle and recorded 0 ms of CPU time over five seconds. It runs no idle timers. Memory use varies with the display and open tools.
 
 ## Quick start
 
@@ -32,10 +32,12 @@ Press `Esc` or right-click to cancel a selection. A `!` means another app owns t
 
 ## Recording
 
-Click a window to follow it or drag to record a fixed region. Both formats are silent.
+Click a window to follow it or drag to record a fixed region. Press `Space` to reuse your last region. Stop with the same shortcut or click the tray icon. Both formats are silent.
 
 - Choose **Record video** for gradients, rich colors or fast motion. MP4 defaults to H.264 at 30 fps. Under **Settings → Capture**, you can select 60 fps or choose HEVC when available.
 - Choose **Record GIF** for short demos with small changes. GIF supports up to 256 colors per frame.
+
+MP4 uses Windows Media Foundation and records up to 1920×1080 for 30 minutes. GIF records up to 960×720 at 10 fps for two minutes. Glimvo scales down larger selections.
 
 ## Capture and edit
 
