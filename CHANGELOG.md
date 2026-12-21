@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+## 1.1.0 - 2026-12-21
+
+- Check for updates from the tray. Glimvo contacts GitHub only when you ask.
+- Review the visible screen area before a window capture is copied or saved if Windows cannot capture the window directly.
+- Clipboard history now lives under **Privacy**. Automatic copying stays under **Capture**.
+- Settings are verified before replacement. Glimvo keeps one backup and recovers valid fields individually.
+- Scrolling capture handles fixed headers, footers and short final steps without adding duplicate views.
+
 ## 1.0.0 - 2026-12-19
 
 - First stable release for Windows 10 and 11 x64. The portable EXE is 579.5 KiB (593,408 bytes).

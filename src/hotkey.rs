@@ -80,7 +80,7 @@ impl fmt::Display for Binding {
         }
     }
 }
-pub fn migrate(raw: &str) -> String {
+fn migrate(raw: &str) -> String {
     if raw == "1 2 3 4 5" {
         return DEFAULTS.into();
     }
@@ -96,6 +96,24 @@ pub fn migrate(raw: &str) -> String {
     }
     raw.into()
 }
+pub fn restore(raw: &str) -> Option<String> {
+    let text = migrate(raw);
+    if parse(&text).is_ok() {
+        return Some(text);
+    }
+    let mut keys = parse(DEFAULTS).ok()?;
+    let mut found = false;
+    for (i, word) in text.split_whitespace().take(5).enumerate() {
+        if let Some(key) = Binding::parse(word)
+            && (keys[i] == key || !keys.contains(&key))
+        {
+            keys[i] = key;
+            found = true;
+        }
+    }
+    found.then(|| keys.map(|key| key.to_string()).join(" "))
+}
+
 pub fn parse(raw: &str) -> Result<[Binding; 5], String> {
     let mut keys = Vec::with_capacity(5);
     for word in raw.split_whitespace() {

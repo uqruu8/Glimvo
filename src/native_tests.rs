@@ -156,7 +156,7 @@ fn covered_window_surface() {
             PeekMessageW(&mut message, null_mut(), 0, 0, PM_NOREMOVE);
             std::thread::sleep(std::time::Duration::from_millis(1));
         }
-        let image = worker.join().unwrap();
+        let image = worker.join().unwrap().ok().unwrap();
         assert_eq!(image.data.as_ptr(), storage);
         assert_eq!(differences(&image.data), 0);
         let handles = || GetGuiResources(GetCurrentProcess(), GR_GDIOBJECTS);
@@ -179,7 +179,7 @@ fn covered_window_surface() {
         DwmFlush();
         let mut marker = image;
         marker.data[0] ^= 255;
-        let fallback = window.snapshot(marker);
+        let fallback = window.snapshot(marker).err().unwrap();
         assert_eq!(differences(&fallback.data), 1);
         let old = SendMessageW(target.0, STM_SETIMAGE, IMAGE_BITMAP as _, 0) as HBITMAP;
         if !old.is_null() && old != bitmap {
@@ -483,8 +483,7 @@ fn native_controls_and_dib() {
                 for (id, padding) in settings::Page::ALL
                     .into_iter()
                     .map(|page| (page.tab(), 60))
-                    .chain((20..=23).map(|id| (id, 90)))
-                    .chain([(24, 106)])
+                    .chain((20..=24).map(|id| (id, 90)))
                     .chain([(ui::APPLY, 0), (ui::CANCEL, 0)])
                 {
                     let label = p.text(id as i32);
@@ -627,14 +626,7 @@ fn native_controls_and_dib() {
             window: Default::default(),
         }];
         let (send, _) = mpsc::channel();
-        let mut app = App::new(
-            null_mut(),
-            Config {
-                edit: true,
-                ..Default::default()
-            },
-            send,
-        );
+        let mut app = App::new(null_mut(), Config::default(), send);
         let handle = view.hwnd;
         app.view = Some(view);
         let point = (14 << 16) | 8;
@@ -781,6 +773,25 @@ fn open_captures_during_scroll_keeps_the_session() {
     app.scroll = Some(scroll::Scroll::new(area, shot).unwrap());
     assert_eq!(unsafe { app.run(6) }, Err(tr!(FolderPath).into()));
     assert_eq!(app.scroll.unwrap().parts, 1);
+}
+
+#[test]
+fn window_fallback_requires_review_before_export() {
+    let (send, recv) = mpsc::channel();
+    let mut app = App::new(null_mut(), Config::default(), send);
+    app.export("window", Job::Window, || {
+        Err(Shot {
+            redacted: false,
+            w: 1,
+            h: 1,
+            data: vec![1, 2, 3, 0],
+        })
+    })
+    .unwrap();
+    assert!(matches!(
+        recv.recv_timeout(std::time::Duration::from_secs(5)),
+        Ok(Completion::Review(_))
+    ));
 }
 
 #[test]

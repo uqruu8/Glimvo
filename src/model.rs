@@ -157,10 +157,17 @@ impl Appearance {
         if line.is_empty() {
             return Some(Self::default());
         }
-        let (mode, color) = line.strip_prefix("appearance=")?.split_once(',')?;
+        let value = line.strip_prefix("appearance=")?;
+        let (mode, color) = value.split_once(',').unwrap_or((value, ""));
         Some(Self {
-            scheme: Self::SCHEMES[Self::MODES.iter().position(|s| *s == mode)?],
-            accent: Self::ACCENTS[Self::COLORS.iter().position(|s| *s == color)?],
+            scheme: Self::SCHEMES[Self::MODES
+                .iter()
+                .position(|s| *s == mode)
+                .unwrap_or_default()],
+            accent: Self::ACCENTS[Self::COLORS
+                .iter()
+                .position(|s| *s == color)
+                .unwrap_or_default()],
         })
     }
     fn append(self, text: &mut String) {
@@ -223,15 +230,12 @@ pub fn preview(pattern: &str, t: SYSTEMTIME) -> Result<String, String> {
 }
 const MAX_SETTINGS: u64 = 16 * 1024;
 
-fn settings_file(path: &Path, write: bool) -> io::Result<File> {
+fn settings_file(path: &Path) -> io::Result<File> {
     use std::os::windows::{fs::OpenOptionsExt, io::AsRawHandle};
     use windows_sys::Win32::Storage::FileSystem::*;
 
     let file = OpenOptions::new()
-        .read(!write)
-        .write(write)
-        .create(write)
-        .truncate(false)
+        .read(true)
         .share_mode(FILE_SHARE_READ)
         .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT)
         .open(path)?;
@@ -245,6 +249,54 @@ fn settings_file(path: &Path, write: bool) -> io::Result<File> {
         return Err(io::Error::other(tr!(InvalidSettings)));
     }
     Ok(file)
+}
+
+fn replace_settings(path: &Path, text: &str) -> io::Result<()> {
+    use std::io::{Read, Seek, Write};
+    use std::os::windows::{ffi::OsStrExt, fs::OpenOptionsExt};
+    use windows_sys::Win32::Storage::FileSystem::*;
+
+    let tmp = path.with_added_extension(format!("{}.{}.tmp", std::process::id(), unsafe {
+        windows_sys::Win32::System::SystemInformation::GetTickCount64()
+    }));
+    let mut file = OpenOptions::new()
+        .create_new(true)
+        .read(true)
+        .write(true)
+        .share_mode(0)
+        .open(&tmp)?;
+    let wide = |p: &Path| p.as_os_str().encode_wide().chain([0]).collect::<Vec<_>>();
+    let from = wide(&tmp);
+    let result = (|| {
+        file.write_all(text.as_bytes())?;
+        file.sync_all()?;
+        file.rewind()?;
+        let mut check = vec![0; text.len()];
+        file.read_exact(&mut check)?;
+        if check != text.as_bytes() {
+            return Err(io::Error::other(tr!(InvalidSettings)));
+        }
+        drop(file);
+        let to = wide(path);
+        retry_io(|| {
+            if unsafe {
+                MoveFileExW(
+                    from.as_ptr(),
+                    to.as_ptr(),
+                    MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH,
+                )
+            } == 0
+            {
+                Err(io::Error::last_os_error())
+            } else {
+                Ok(())
+            }
+        })
+    })();
+    if result.is_err() {
+        unsafe { DeleteFileW(from.as_ptr()) };
+    }
+    result
 }
 
 fn valid_component(name: &str) -> bool {
@@ -332,7 +384,9 @@ impl Config {
         if !matches!(self.fps, 30 | 60)
             || self.keys.len() > 256
             || self.keys.contains(['\r', '\n'])
-            || self.language.contains(['\r', '\n', '\0'])
+            || !crate::i18n::LANGUAGES
+                .iter()
+                .any(|lang| lang.code == self.language)
         {
             return Err(tr!(InvalidSettings).into());
         }
@@ -395,63 +449,209 @@ impl Config {
         text
     }
     pub fn write(&self, path: &Path) -> io::Result<()> {
-        use std::io::Write;
         self.validate().map_err(io::Error::other)?;
         let text = self.encode();
         if text.len() as u64 > MAX_SETTINGS {
             return Err(io::Error::other(tr!(InvalidSettings)));
         }
-        let mut file = settings_file(path, true)?;
-        file.write_all(text.as_bytes())?;
-        file.set_len(text.len() as u64)
+        match Self::read_one(path) {
+            Ok((_, previous)) => {
+                if previous == text {
+                    return Ok(());
+                }
+                let backup = path.with_added_extension("bak");
+                if let Err(e) = settings_file(&backup)
+                    && e.kind() != io::ErrorKind::NotFound
+                {
+                    return Err(e);
+                }
+                replace_settings(&backup, &previous)?;
+            }
+            Err(e)
+                if matches!(
+                    e.kind(),
+                    io::ErrorKind::NotFound | io::ErrorKind::InvalidData
+                ) => {}
+            Err(e) => return Err(e),
+        }
+        replace_settings(path, &text)
     }
     pub fn read(path: &Path) -> io::Result<Self> {
+        match Self::read_one(path) {
+            Err(e) if e.kind() == io::ErrorKind::InvalidData => {
+                Self::read_one(&path.with_added_extension("bak")).map_err(|_| e)
+            }
+            result => result,
+        }
+        .map(|(config, _)| config)
+    }
+    fn read_one(path: &Path) -> io::Result<(Self, String)> {
         use std::io::Read;
         let mut raw = String::new();
-        settings_file(path, false)?
+        settings_file(path)?
             .take(MAX_SETTINGS + 1)
             .read_to_string(&mut raw)?;
-        Self::parse(&raw).ok_or(io::Error::other(tr!(InvalidSettings)))
+        let config = Self::parse(&raw)
+            .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, tr!(InvalidSettings)))?;
+        Ok((config, raw))
     }
     fn parse(raw: &str) -> Option<Self> {
         if raw.len() as u64 > MAX_SETTINGS || raw.contains('\0') {
             return None;
         }
         let mut it = raw.trim_start_matches('\u{feff}').lines();
-        let dir = it.next()?.into();
-        let pattern = it.next()?.into();
-        let raw_keys = it.next()?;
-        if raw_keys.len() > 256 {
+        let dir = Path::new(it.next()?);
+        let pattern = it.next()?;
+        let keys = it.next()?;
+        let mut flags = it.next()?.split_whitespace();
+        let mut c = Self::default();
+        let valid_dir = valid_folder(dir);
+        if valid_dir {
+            c.dir = dir.into();
+        }
+        if stem(pattern, "region", SYSTEMTIME::default()).is_ok() {
+            c.pattern = pattern.into();
+        }
+        if keys.len() <= 256
+            && !keys.contains('\r')
+            && let Some(keys) = crate::hotkey::restore(keys)
+        {
+            c.keys = keys;
+        } else if !valid_dir && !flags.clone().take(5).any(|s| matches!(s, "true" | "false")) {
             return None;
         }
-        let keys = crate::hotkey::migrate(raw_keys);
-        let mut flags = it.next()?.split_whitespace();
-        let c = Self {
-            language: crate::i18n::LANGUAGES[crate::i18n::index(it.next().unwrap_or("en"))]
-                .code
-                .into(),
-            appearance: Appearance::parse(it.next().unwrap_or_default())?,
-            dir,
-            pattern,
-            keys,
-            copy: flags.next()?.parse().ok()?,
-            save: flags.next()?.parse().ok()?,
-            edit: flags.next()?.parse().ok()?,
-            toast: flags.next().unwrap_or("true").parse().ok()?,
-            history: flags.next().unwrap_or("true").parse().ok()?,
-            fps: flags.next().unwrap_or("30").parse().ok()?,
-            hevc: flags.next().unwrap_or("false").parse().ok()?,
-        };
+        let flag = |s: Option<&str>, default| s.and_then(|s| s.parse().ok()).unwrap_or(default);
+        c.copy = flag(flags.next(), c.copy);
+        c.save = flag(flags.next(), c.save) || !c.copy;
+        c.edit = flag(flags.next(), c.edit);
+        c.toast = flag(flags.next(), c.toast);
+        c.history = flag(flags.next(), c.history);
+        if let Some(60..) = flags.next().and_then(|s| s.parse::<u32>().ok()) {
+            c.fps = 60;
+        }
+        c.hevc = flag(flags.next(), c.hevc);
+        c.language = crate::i18n::LANGUAGES[crate::i18n::index(it.next().unwrap_or("en"))]
+            .code
+            .into();
+        c.appearance = Appearance::parse(it.next().unwrap_or_default())?;
         if flags.next().is_some() || it.any(|s| !s.is_empty()) {
             return None;
         }
-        c.validate().ok()?;
         Some(c)
     }
 }
 #[cfg(test)]
 mod tests {
     use super::*;
+    fn test_path(name: &str) -> PathBuf {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tmp")
+            .join(format!(
+                "{name}-{}-{}",
+                std::process::id(),
+                std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .unwrap()
+                    .as_nanos()
+            ));
+        std::fs::create_dir_all(&dir).unwrap();
+        dir.join("glimvo.ini")
+    }
+
+    #[test]
+    fn atomic_save_replaces_file_and_survives_a_locked_destination() {
+        use std::os::windows::io::AsRawHandle;
+        use windows_sys::Win32::Storage::FileSystem::*;
+        let path = test_path("atomic");
+        let file_id = || {
+            let file = File::open(&path).unwrap();
+            let mut info = BY_HANDLE_FILE_INFORMATION::default();
+            assert_ne!(
+                unsafe { GetFileInformationByHandle(file.as_raw_handle(), &mut info) },
+                0
+            );
+            (info.nFileIndexHigh, info.nFileIndexLow)
+        };
+        let mut c = Config::default();
+        c.write(&path).unwrap();
+        let first = file_id();
+        c.pattern = "new".into();
+        c.write(&path).unwrap();
+        assert_ne!(file_id(), first);
+        assert_eq!(Config::read(&path).unwrap(), c);
+        let lock = settings_file(&path).unwrap();
+        let expected = c.encode();
+        c.pattern = "blocked".into();
+        assert!(c.write(&path).is_err());
+        drop(lock);
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), expected);
+        assert_eq!(
+            std::fs::read_dir(path.parent().unwrap()).unwrap().count(),
+            2
+        );
+    }
+
+    #[test]
+    fn fallback_only_for_corrupted_settings() {
+        let path = test_path("recovery");
+        let bak = path.with_added_extension("bak");
+        let mut c = Config {
+            language: "ar".into(),
+            ..Config::default()
+        };
+        c.write(&path).unwrap();
+        c.pattern = "previous".into();
+        c.write(&path).unwrap();
+        let good = c.clone();
+        c.pattern = "latest".into();
+        c.write(&path).unwrap();
+        assert_eq!(Config::read(&bak).unwrap(), good);
+        std::fs::write(&path, c.encode().replace(" 30 ", " bad ")).unwrap();
+        assert_eq!(Config::read(&path).unwrap(), c);
+        for bad in [b"broken".as_slice(), b"bad\nbad\nbad\nbad", b"\xff", b"\0"] {
+            std::fs::write(&path, bad).unwrap();
+            assert_eq!(Config::read(&path).unwrap(), good);
+        }
+        c.write(&path).unwrap();
+        assert_eq!(Config::read(&bak).unwrap(), good);
+        assert_eq!(Config::read(&path).unwrap(), c);
+        let missing = path.with_file_name("missing.ini");
+        good.write(&missing.with_added_extension("bak")).unwrap();
+        assert_eq!(
+            Config::read(&missing).unwrap_err().kind(),
+            io::ErrorKind::NotFound
+        );
+        let link = path.with_file_name("alias.ini");
+        if std::fs::hard_link(&path, link).is_ok() {
+            assert!(Config::read(&path).is_err());
+            assert!(c.write(&path).is_err());
+        }
+    }
+
+    #[test]
+    fn invalid_fields_do_not_reset_other_preferences() {
+        let c = Config::parse("bad\nshot_{date}\nbroken\nfalse false true typo false 120 true\nar\nappearance=light,bad").unwrap();
+        let default = Config::default();
+        assert_eq!(c.dir, default.dir);
+        assert_eq!(c.pattern, "shot_{date}");
+        assert_eq!(c.keys, default.keys);
+        assert!(c.save && !c.copy && c.edit && c.toast && !c.history && c.hevc);
+        assert_eq!(c.language, "ar");
+        assert_eq!(c.fps, 60);
+        assert_eq!(c.appearance.scheme, Scheme::Light);
+        c.validate().unwrap();
+        let short = Config::parse("D:\\shots\nbad:\nF1 F2 F3 F4 F5\ntrue false\nunknown").unwrap();
+        assert_eq!(short.dir, Path::new(r"D:\shots"));
+        assert_eq!(short.keys, "F1 F2 F3 F4 F5");
+        assert_eq!(short.pattern, default.pattern);
+        assert_eq!(short.language, "en");
+        assert!(!short.save && short.copy && short.history);
+        assert_eq!(short.fps, 30);
+        let repaired = Config::parse("D:\\shots\npic\nF1 broken F3 F1 F5\ntrue true").unwrap();
+        assert_eq!(repaired.keys, "F1 Shift+PrtScr F3 Ctrl+Shift+R F5");
+        repaired.validate().unwrap();
+    }
+
     #[test]
     fn path_rules() {
         for path in [
@@ -498,7 +698,10 @@ mod tests {
             ..c
         };
         assert_eq!(Config::parse(&custom.encode()), Some(custom.clone()));
-        assert!(Config::parse(&custom.encode().replace(" 60 ", " 120 ")).is_none());
+        assert_eq!(
+            Config::parse(&custom.encode().replace(" 60 ", " 120 ")),
+            Some(custom)
+        );
     }
     #[test]
     fn appearance_round_trip() {
@@ -512,14 +715,15 @@ mod tests {
                 assert_eq!(Config::parse(&c.encode()), Some(c.clone()));
             }
         }
-        for extra in [
-            "appearance=light,bad",
-            "appearance=other,rose",
-            "appearance=dark,blue\nextra",
-            "appearance=light,rose,blue",
+        for (value, scheme, accent) in [
+            ("light,bad", Scheme::Light, Accent::Violet),
+            ("other,rose", Scheme::Dark, Accent::Rose),
+            ("light,rose,blue", Scheme::Light, Accent::Violet),
         ] {
-            assert!(Config::parse(&format!("{legacy}{extra}")).is_none())
+            let parsed = Config::parse(&format!("{legacy}appearance={value}")).unwrap();
+            assert_eq!(parsed.appearance, Appearance { scheme, accent });
         }
+        assert!(Config::parse(&format!("{legacy}appearance=dark,blue\nextra")).is_none());
     }
     #[test]
     fn language_settings() {

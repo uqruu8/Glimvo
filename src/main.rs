@@ -215,6 +215,7 @@ fn tray(hwnd: HWND, op: u32, state: Tray<'_>) -> bool {
 }
 #[derive(Clone, Copy, PartialEq)]
 enum Job {
+    Window,
     Recording,
     Capture,
     Edit,
@@ -446,12 +447,12 @@ impl App {
             match id {
                 1 => {
                     windows_sys::Win32::Graphics::Dwm::DwmFlush();
-                    session.append(screen::grab(session.area)?)?;
-                    tray(
-                        self.hwnd,
-                        NIM_MODIFY,
-                        Tray::Scrolling(&tr!(ScrollCount, session.parts)),
-                    );
+                    let tip = if session.append(screen::grab(session.area)?)? {
+                        tr!(ScrollCount, session.parts)
+                    } else {
+                        tr!(NoChange).to_owned()
+                    };
+                    tray(self.hwnd, NIM_MODIFY, Tray::Scrolling(&tip));
                 }
                 11 | 12 => {
                     if let Some(s) = self.scroll.take() {
@@ -465,7 +466,7 @@ impl App {
             }
             return Ok(());
         }
-        if (matches!(id, 8 | 10) || (matches!(id, 1..=3 | 14) && self.c.edit))
+        if (matches!(id, 3 | 8 | 10) || (matches!(id, 1..=2 | 14) && self.c.edit))
             && let Some(ed) = &self.editor
         {
             ed.p.show();
@@ -517,17 +518,24 @@ impl App {
             let available = window.bounds(view.r).is_some();
             self.view = None;
             if !available {
-                return self.after(fallback, "window");
+                self.editor = Some(unsafe { editor::Editor::new(fallback, "window")? });
+                return Ok(());
             }
             if self.c.edit {
-                self.worker(move || Completion::Review(window.snapshot(fallback)))?;
-                self.reviewing = true;
-                Ok(())
+                self.worker(move || {
+                    Completion::Review(
+                        window
+                            .snapshot(fallback)
+                            .unwrap_or_else(std::convert::identity),
+                    )
+                })?;
             } else {
-                self.export("window", Job::Capture, move || {
-                    Arc::new(window.snapshot(fallback))
-                })
+                self.export("window", Job::Window, move || {
+                    window.snapshot(fallback).map(Arc::new)
+                })?;
             }
+            self.reviewing = true;
+            Ok(())
         } else {
             let gif = view.action == 5;
             let desk = view.r;
@@ -580,14 +588,14 @@ impl App {
             self.editor = Some(unsafe { editor::Editor::new(s, kind)? });
             Ok(())
         } else {
-            self.export(kind, Job::Capture, move || Arc::new(s))
+            self.export(kind, Job::Capture, move || Ok(Arc::new(s)))
         }
     }
     fn export(
         &mut self,
         kind: &'static str,
         job: Job,
-        image: impl FnOnce() -> Arc<Shot> + Send + 'static,
+        image: impl FnOnce() -> Result<Arc<Shot>, Shot> + Send + 'static,
     ) -> Result<(), String> {
         if self.jobs >= 2 + usize::from(self.recording.is_some()) {
             return Err(tr!(Busy).into());
@@ -598,7 +606,10 @@ impl App {
         let generation = self.generation;
         let show = c.toast && self.recording.is_none();
         self.worker(move || {
-            let s = image();
+            let s = match image() {
+                Ok(shot) => shot,
+                Err(visible) => return Completion::Review(visible),
+            };
             let png = ticket.and_then(|_| clipboard::png(&s));
             let copied = ticket.map_or(Ok(true), |id| {
                 clipboard::copy(owner as _, &s, png.as_deref(), id, c.history)
@@ -729,7 +740,7 @@ impl App {
                 (WM_COMMAND, ui::APPLY) => {
                     let shot = Arc::clone(&ed.shot);
                     let kind = ed.kind;
-                    self.export(kind, Job::Edit, move || shot)?;
+                    self.export(kind, Job::Edit, move || Ok(shot))?;
                     self.exporting = true;
                     ShowWindow(h, SW_HIDE);
                 }
@@ -903,7 +914,9 @@ unsafe fn start() -> Result<(), String> {
                 }
                 Completion::Review(shot) => {
                     app.reviewing = false;
-                    if !app.quit {
+                    if app.editor.is_some() {
+                        alert(tr!(FinishFirst));
+                    } else if !app.quit {
                         match editor::Editor::new(shot, "window") {
                             Ok(editor) => app.editor = Some(editor),
                             Err(err) => alert(&err),
@@ -912,6 +925,9 @@ unsafe fn start() -> Result<(), String> {
                     continue;
                 }
             };
+            if job == Job::Window {
+                app.reviewing = false;
+            }
             if job == Job::Edit {
                 app.finish_edit(res.is_ok())
             }

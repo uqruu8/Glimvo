@@ -21,9 +21,9 @@ const EDGE: i32 = END - 24;
 const CARD_TOP: i32 = 80;
 const CARD_H: i32 = 340;
 const ROW: i32 = CARD_H / 5;
-const SWITCH_ROW: i32 = CARD_H / 7;
+const SWITCH_ROW: i32 = CARD_H / 6;
 const OPTION_W: i32 = 104;
-const CODEC_Y: i32 = CARD_TOP + 5 * SWITCH_ROW + 8;
+const CODEC_Y: i32 = CARD_TOP + 4 * SWITCH_ROW + (SWITCH_ROW - 32) / 2;
 const FPS_Y: i32 = CODEC_Y + SWITCH_ROW;
 const NAV_W: i32 = 194;
 const INPUT_Y: [i32; 2] = [220, 328];
@@ -37,14 +37,16 @@ pub enum Page {
     Capture,
     Shortcuts,
     Appearance,
+    Privacy,
     About,
 }
 impl Page {
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 6] = [
         Self::General,
         Self::Capture,
         Self::Shortcuts,
         Self::Appearance,
+        Self::Privacy,
         Self::About,
     ];
     pub fn tab(self) -> usize {
@@ -56,14 +58,16 @@ impl Page {
             Self::Capture => tr!(Capture),
             Self::Shortcuts => tr!(Keys),
             Self::Appearance => tr!(Appearance),
+            Self::Privacy => tr!(Privacy),
             Self::About => tr!(AboutTab),
         }
     }
     fn shows(self, id: usize) -> bool {
         match id {
-            60..=64 | APPLY | CANCEL => true,
+            60..=65 | APPLY | CANCEL => true,
             11 | 12 | 31..=33 | 40..=43 | 80..=83 => self == Self::General,
-            20..=24 | 28..=29 => self == Self::Capture,
+            20..=23 | 28..=29 => self == Self::Capture,
+            24 => self == Self::Privacy,
             26..=27 => self == Self::Capture && record::hevc_available(),
             50..=56 => self == Self::Shortcuts,
             70..=79 => self == Self::Appearance,
@@ -106,7 +110,7 @@ impl Settings {
             p.button(
                 tab.title(),
                 tab.tab(),
-                [14, CARD_TOP + i as i32 * 50, NAV_W - 28, 44],
+                [14, CARD_TOP + i as i32 * 42, NAV_W - 28, 40],
             )?;
         }
         p.button(tr!(ResetKeys), RESET, [END - 172, 24, 172, 34])?;
@@ -123,7 +127,6 @@ impl Settings {
         for (i, (id, title, on)) in [
             (20, tr!(EditFirst), c.edit),
             (21, tr!(CopyImage), c.copy),
-            (24, tr!(History), c.history),
             (22, tr!(Save), c.save),
             (23, tr!(ShowPreview), c.toast),
         ]
@@ -142,6 +145,12 @@ impl Settings {
             )?;
             theme::mark(p.item(id), on);
         }
+        p.button(
+            tr!(History),
+            24,
+            [CONTENT + 12, CARD_TOP + 4, END - CONTENT - 24, 48],
+        )?;
+        theme::mark(p.item(24), c.history);
         for (id, y, labels, second) in [
             (26, CODEC_Y, ["H.264", "HEVC"], c.hevc),
             (28, FPS_Y, [tr!(Fps30), tr!(Fps60)], c.fps == 60),
@@ -277,10 +286,10 @@ impl Settings {
         }
         self.skin.page.set(page);
         let bottom = self.show_controls(|id| page.shows(id));
-        let height = if page == Page::Appearance {
-            180
-        } else {
-            CARD_H
+        let height = match page {
+            Page::Appearance => 180,
+            Page::Privacy => 216,
+            _ => CARD_H,
         };
         self.skin
             .pane
@@ -365,7 +374,7 @@ impl Settings {
             (NAV, Page::ALL.len(), self.page().tab())
         } else {
             match (id, key) {
-                (60..=64, 38 | 40) => (NAV, Page::ALL.len(), id),
+                (60..=65, 38 | 40) => (NAV, Page::ALL.len(), id),
                 (26..=29, 37 | 39) => (id & !1, 2, id),
                 (70..=72, 37 | 39) => (MODE, Appearance::SCHEMES.len(), id),
                 (74..=79, 37 | 39) => (COLOR, Appearance::ACCENTS.len(), id),

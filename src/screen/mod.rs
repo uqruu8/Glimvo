@@ -52,7 +52,7 @@ impl WindowRef {
             Some(Area::between((r.left, r.top), (r.right, r.bottom)))
         }
     }
-    pub fn snapshot(self, mut image: Shot) -> Shot {
+    pub fn snapshot(self, mut image: Shot) -> Result<Shot, Shot> {
         let mut capture = WindowCapture::default();
         if let Some(frame) = self.frame()
             && let Some((surface, crop)) = capture.print(self, frame)
@@ -60,8 +60,10 @@ impl WindowRef {
         {
             image.w = crop.w;
             image.h = crop.h;
+            Ok(image)
+        } else {
+            Err(image)
         }
-        image
     }
 }
 

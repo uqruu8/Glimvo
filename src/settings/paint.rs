@@ -526,7 +526,7 @@ impl Canvas<'_> {
                 );
             }
             Page::Capture => {
-                for i in [1, 3, 4, 5, 6] {
+                for i in 1..6 {
                     self.line(CARD_TOP + i * SWITCH_ROW);
                 }
                 self.label(tr!(Codec), [INSET, CODEC_Y, 230, 32]);
@@ -567,6 +567,22 @@ impl Canvas<'_> {
                 self.track(108, MODE_W * 3, 34);
                 self.line(170);
                 self.label(tr!(Accent), [INSET, 195, 196, 40]);
+            }
+            Page::Privacy => {
+                for (i, note) in [tr!(HistoryNote), tr!(CloudNote), tr!(WindowNote)]
+                    .into_iter()
+                    .enumerate()
+                {
+                    let y = CARD_TOP + 56 + i as i32 * 52;
+                    self.line(y);
+                    self.text(
+                        note,
+                        self.bounds([INSET, y, EDGE - INSET, 52]),
+                        &f.regular,
+                        c.muted,
+                        DT_LEFT,
+                    );
+                }
             }
             Page::About => {
                 self.logo(INSET, 110);
@@ -610,7 +626,7 @@ impl Canvas<'_> {
         let n = GetWindowTextW(item.hwndItem, buf.as_mut_ptr(), buf.len() as _);
         let label = String::from_utf16_lossy(&buf[..n as usize]);
         let bg = match id {
-            60..=64 => c.rail,
+            60..=65 => c.rail,
             APPLY | CANCEL | RESET | RESET_LOOK => c.base,
             _ => c.card,
         };
@@ -642,7 +658,7 @@ impl Canvas<'_> {
         };
         let border = |fill| if focus { c.accent } else { fill };
         match id {
-            60..=64 => {
+            60..=65 => {
                 let i = id - NAV;
                 let active = skin.page.get().tab() == id;
                 let fill = if active && !down {
@@ -662,7 +678,9 @@ impl Canvas<'_> {
                 } else {
                     c.muted
                 };
-                let icon = ["\u{e713}", "\u{e722}", "\u{e765}", "\u{e790}", "\u{e946}"][i];
+                let icon = [
+                    "\u{e713}", "\u{e722}", "\u{e765}", "\u{e790}", "\u{e72e}", "\u{e946}",
+                ][i];
                 self.text(icon, self.bounds([12, 0, 26, h]), &f.icon, ink, DT_CENTER);
                 self.text(
                     &label,
@@ -689,17 +707,7 @@ impl Canvas<'_> {
                     bg
                 };
                 self.round(self.rect, 10, fill, border(fill));
-                if id == 24 {
-                    self.text(
-                        &label,
-                        self.bounds([28, 0, w - 106, h]),
-                        &f.regular,
-                        c.muted,
-                        DT_LEFT,
-                    );
-                } else {
-                    self.label(&label, [12, 0, w - 90, h]);
-                }
+                self.label(&label, [12, 0, w - 90, h]);
                 let track = if selected {
                     c.primary(hover, down)
                 } else {

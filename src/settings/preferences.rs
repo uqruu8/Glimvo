@@ -152,7 +152,7 @@ impl App {
                 self.language(SendMessageW(p.item(31), CB_GETCURSEL, 0, 0) as usize)?
             }
             (WM_COMMAND, 80..=83, 0) => self.language(id - settings::LANG)?,
-            (WM_COMMAND, 60..=64, 0) => {
+            (WM_COMMAND, 60..=65, 0) => {
                 p.switch(Page::ALL[id - settings::NAV]);
                 SetFocus(GetDlgItem(p.hwnd, id as _));
                 if p.page() == Page::Capture && !record::probed() {

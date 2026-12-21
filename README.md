@@ -26,23 +26,23 @@
 
 Glimvo is a small, offline screen capture and recording app for Windows 10 and 11 x64. It lives in the system tray so you can grab a screenshot, mark it up and paste it without opening a separate editor. The app is written entirely in Rust and uses native Windows APIs. No account, uploads or telemetry.
 
-## Download Glimvo 1.0.0
+## Download Glimvo 1.1.0
 
-**[Install Glimvo for Windows x64](https://github.com/uqruu8/Glimvo/releases/download/v1.0.0/Glimvo-1.0.0-setup-x64.exe)** (recommended) · **[Portable EXE](https://github.com/uqruu8/Glimvo/releases/download/v1.0.0/Glimvo-1.0.0-portable-x64.exe)** · [SHA-256](https://github.com/uqruu8/Glimvo/releases/download/v1.0.0/SHA256SUMS.txt)
+**[Install Glimvo for Windows x64](https://github.com/uqruu8/Glimvo/releases/download/v1.1.0/Glimvo-1.1.0-setup-x64.exe)** (recommended) · **[Portable EXE](https://github.com/uqruu8/Glimvo/releases/download/v1.1.0/Glimvo-1.1.0-portable-x64.exe)** · [SHA-256](https://github.com/uqruu8/Glimvo/releases/download/v1.1.0/SHA256SUMS.txt)
 
-The installer adds a Start menu shortcut for your account. Desktop and startup shortcuts are optional. The portable version runs from one file in a writable folder. It creates `glimvo.ini` beside the EXE when you first apply settings or change language.
+The installer adds a Start menu shortcut for your account. Desktop and startup shortcuts are optional. The portable version runs from one file in a writable folder. Settings are saved beside the EXE in `glimvo.ini`. Glimvo keeps the previous settings in `glimvo.ini.bak` for recovery.
 
 Glimvo contacts GitHub only when you choose **Check for updates** in the tray menu. If a newer version is available or the check fails, choose **Yes** to open the [latest release](https://github.com/uqruu8/Glimvo/releases/latest) in your browser. Glimvo never downloads or installs updates automatically.
 
 Exit Glimvo before upgrading. Both files are unsigned. You can check the SHA-256 hash of your download against the list above.
 
-The portable EXE is **579.5 KiB** (593,408 bytes). On Windows 10, Glimvo used about 8 MiB of memory at idle and recorded 0 ms of CPU time over five seconds. It runs no idle timers. Memory use varies with the display and open tools.
+On Windows 10, Glimvo used about 8 MiB of memory at idle and recorded 0 ms of CPU time over five seconds. It runs no idle timers. Memory use varies with the display and open tools.
 
 ## Quick start
 
 Left-click the violet G in the tray to select a region. Right-click for Settings and other tools. By default, Glimvo copies the image for `Ctrl+V` and saves a PNG in `Pictures\Glimvo`.
 
-Copied images can appear in Windows clipboard history (`Win+V`) by default. Glimvo asks Windows to keep redacted images out of history and all captures out of cloud sync. Turn off **Allow clipboard history** in **Settings → Capture** to exclude all captures from history.
+Copied images can appear in Windows clipboard history (`Win+V`) by default. Glimvo asks Windows to keep redacted images out of history and all captures out of cloud sync. Turn off **Allow clipboard history** in **Settings → Privacy** to exclude all captures from history.
 
 | Default shortcut | Action |
 | --- | --- |
@@ -67,7 +67,7 @@ MP4 uses Windows Media Foundation and records up to 1920×1080 for 30 minutes. G
 
 - Turn on **Edit first** to review an image before copying or saving. Draw arrows, boxes, ellipses and pen strokes, add text, highlight or crop. **Redact** overwrites pixels and clears undo history.
 - Pin a capture above other windows. For a long page, choose **Scrolling capture**, scroll part of a page and press the region shortcut to append each view. Click the tray icon to finish.
-- Window capture and recording ask the selected window to draw its own image, even when covered. If that fails or returns a blank frame, the visible screen area is used and may include other windows. Check sensitive captures before sharing.
+- Window capture and recording ask the selected window to draw its own image, even when covered. If that fails or returns a blank frame, the visible screen area is used and may include other windows. Glimvo opens these screenshots in the editor before copying or saving. Check recordings before sharing.
 - In **Appearance**, choose dark, light or system mode and one of six accents. If the window is short, use the wheel or Page Up/Down to scroll the card.
 
 ![Glimvo Appearance settings in dark mode with six accents](docs/screenshots/settings-en.png)

@@ -43,7 +43,12 @@ jobs:
         shell: pwsh
         run: |
           $package = (cargo +stable metadata --locked --no-deps --format-version 1 | ConvertFrom-Json).packages[0]
-          $info = (Get-Item target/release/glimvo.exe).VersionInfo
+          $exe = Get-Item target/release/glimvo.exe
+          $info = $exe.VersionInfo
+          "Glimvo $($package.version) portable x64 | $($exe.Length) bytes | $($exe.Length / 1KB) KiB" >> $env:GITHUB_STEP_SUMMARY
+          if ($exe.Length -gt 600KB) {
+            Write-Output "::warning::Portable EXE exceeds 600 KiB. Review the size change."
+          }
           if ($info.ProductVersion -ne $package.version -or $info.FileVersion -ne $package.version) {
             throw 'Version mismatch'
           }
