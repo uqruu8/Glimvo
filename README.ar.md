@@ -6,9 +6,9 @@
 
 تطبيق خفيف لالتقاط صور الشاشة وتسجيلها على ويندوز 10 و11 بنظام 64 بت. يبقى Glimvo بجوار الساعة لتلتقط صورة وتكتب عليها وتلصقها مباشرة. كُتب بالكامل بلغة Rust ويستخدم واجهات ويندوز الأصلية. يعمل دون إنترنت أو حساب، ولا يرفع صورك أو يجمع بيانات الاستخدام.
 
-## تنزيل Glimvo 1.3.0
+## تنزيل Glimvo 1.5.0
 
-**[تثبيت Glimvo على ويندوز 64 بت](https://github.com/uqruu8/Glimvo/releases/download/v1.3.0/Glimvo-1.3.0-setup-x64.exe)** (موصى به) · **[النسخة المحمولة](https://github.com/uqruu8/Glimvo/releases/download/v1.3.0/Glimvo-1.3.0-portable-x64.exe)** · [بصمات SHA-256](https://github.com/uqruu8/Glimvo/releases/download/v1.3.0/SHA256SUMS.txt)
+**[تثبيت Glimvo على ويندوز 64 بت](https://github.com/uqruu8/Glimvo/releases/download/v1.5.0/Glimvo-1.5.0-setup-x64.exe)** (موصى به) · **[النسخة المحمولة](https://github.com/uqruu8/Glimvo/releases/download/v1.5.0/Glimvo-1.5.0-portable-x64.exe)** · [بصمات SHA-256](https://github.com/uqruu8/Glimvo/releases/download/v1.5.0/SHA256SUMS.txt)
 
 يضيف المثبّت اختصارًا إلى قائمة «ابدأ» لحسابك. يمكنك أيضًا إضافة اختصار إلى سطح المكتب أو تشغيل التطبيق مع ويندوز. النسخة المحمولة ملف واحد، ضعه في مجلد يمكنك الكتابة فيه. يحفظ التطبيق إعداداتك بجواره في `glimvo.ini` ويحتفظ بالإعدادات السابقة في `glimvo.ini.bak` لاستعادتها عند الحاجة.
 

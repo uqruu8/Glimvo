@@ -500,7 +500,7 @@ impl Canvas<'_> {
         );
         match page {
             Page::General => {
-                self.label(tr!(Language), [INSET, 100, 210, 40]);
+                self.label(tr!(Language), [INSET, 100, 146, 40]);
                 if i18n::LANGUAGES.len() <= 4 {
                     self.track(104, LANG_W * i18n::LANGUAGES.len() as i32, 32);
                 }

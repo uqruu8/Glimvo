@@ -1,6 +1,12 @@
 # Changelog
 
-## Unreleased
+## 1.5.0 - 2026-12-22
+
+- Keep shared selection edges visible while dragging and show dimensions above coordinates and pixel color.
+- Group editor tools by task and show language names in their own language.
+- Ignore stale preview timeouts after hovering over a capture.
+
+## 1.4.0 - 2026-12-22
 
 - Refresh the app, installer and tray icons. Recording uses a larger coral circle in place of the amber square.
 - Warm the dark UI palette and add local English and Arabic README banners.

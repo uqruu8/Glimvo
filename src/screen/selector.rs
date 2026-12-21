@@ -281,8 +281,6 @@ impl View {
         let saved = SaveDC(dc);
         if saved != 0 {
             ExcludeClipRect(dc, left, top, left + w, top + h);
-        }
-        if saved != 0 {
             self.frame(dc, true);
         }
         if let Some(r) = previous {
@@ -424,6 +422,13 @@ mod tests {
             assert_eq!(GetPixel(canvas.dc, 40, 60), theme::ACCENT);
             assert_eq!(GetPixel(canvas.dc, 479, 60), background);
             assert_eq!(GetPixel(canvas.dc, 299, 60), theme::ACCENT);
+
+            if std::env::var_os("GLIMVO_PREVIEWS").is_some() {
+                std::fs::create_dir_all("tmp").unwrap();
+                let path = format!("tmp/selection-{}.png", std::process::id());
+                let file = std::fs::File::create_new(path).unwrap();
+                canvas.region(area).unwrap().png(file).unwrap();
+            }
         }
     }
     #[test]

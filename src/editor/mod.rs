@@ -149,12 +149,17 @@ impl Editor {
             (CROP, tr!(Crop), 71),
         ] {
             p.button(title, id, [x, 8, width, 32])?;
-            x += width + 5;
+            x += width
+                + if matches!(id, HIGHLIGHT | REDACT) {
+                    11
+                } else {
+                    3
+                };
         }
         for (id, title, x, width) in [
-            (UNDO, tr!(Undo), 316, 75),
-            (REDO, tr!(Redo), 396, 78),
-            (209, tr!(Pin), 479, 69),
+            (UNDO, tr!(Undo), 316, 72),
+            (REDO, tr!(Redo), 393, 72),
+            (209, tr!(Pin), 476, 66),
             (ui::CANCEL, tr!(Discard), 553, 89),
             (ui::APPLY, tr!(Done), 647, 87),
         ] {

@@ -58,6 +58,11 @@ jobs:
           if ($LASTEXITCODE -or $imports -match '(?i)(vcruntime|msvcp|concrt)\d+.*\.dll') {
             throw 'Could not verify standalone runtime linkage'
           }
+      - name: Check tray startup, idle usage and shutdown
+        if: github.event_name != 'pull_request'
+        env:
+          GLIMVO_SMOKE_EXE: target/release/glimvo.exe
+        run: cargo +stable test --locked --test tray tray_lifecycle -- --ignored --nocapture
       - name: Build and check Windows packages
         if: github.event_name != 'pull_request'
         shell: pwsh

@@ -17,7 +17,7 @@ unsafe fn verify_icon(exe: &std::ffi::OsStr) {
         let ptr = LockResource(LoadResource(module, resource));
         assert!(!ptr.is_null());
         let bytes = std::slice::from_raw_parts(ptr.cast::<u8>(), len as usize);
-        assert_eq!(&bytes[..6], &[0, 0, 1, 0, 7, 0]);
+        assert_eq!(&bytes[..6], &[0, 0, 1, 0, 9, 0]);
         let mut found = vec![];
         for entry in bytes[6..].as_chunks::<14>().0 {
             let size = if entry[0] == 0 {
@@ -30,7 +30,7 @@ unsafe fn verify_icon(exe: &std::ffi::OsStr) {
             assert!(!image.is_null());
             DestroyIcon(image);
         }
-        assert_eq!(found, [16, 24, 32, 48, 64, 128, 256]);
+        assert_eq!(found, [16, 20, 24, 32, 40, 48, 64, 128, 256]);
         FreeLibrary(module);
     }
 }

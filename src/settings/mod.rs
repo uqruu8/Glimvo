@@ -27,7 +27,7 @@ const CODEC_Y: i32 = CARD_TOP + 5 * SWITCH_ROW + (SWITCH_ROW - 32) / 2;
 const FPS_Y: i32 = CODEC_Y + SWITCH_ROW;
 const NAV_W: i32 = 194;
 const INPUT_Y: [i32; 2] = [220, 328];
-const LANG_W: i32 = 62;
+const LANG_W: i32 = 84;
 const MODE_W: i32 = 96;
 const SEGMENT_PAD: i32 = 4;
 
@@ -215,13 +215,8 @@ impl Settings {
         let count = i18n::LANGUAGES.len();
         if count <= 4 {
             for (i, lang) in i18n::LANGUAGES.iter().enumerate() {
-                let label = match lang.code {
-                    "en" => tr!(EnglishShort),
-                    "ar" => tr!(ArabicShort),
-                    _ => lang.name,
-                };
                 self.button(
-                    label,
+                    lang.name,
                     LANG + i,
                     [
                         EDGE - SEGMENT_PAD - (count - i) as i32 * LANG_W,
