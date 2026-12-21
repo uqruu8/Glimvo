@@ -82,7 +82,7 @@ jobs:
           GH_REPO: uqruu8/Glimvo
         run: |
           $ErrorActionPreference = 'Stop'
-          gh run download ${{ github.run_id }} -n release-140
+          gh run download --repo uqruu8/Glimvo ${{ github.run_id }} -n release-140
           if ($LASTEXITCODE) { throw 'Download failed' }
           $files = @('Glimvo-1.4.0-portable-x64.exe','Glimvo-1.4.0-setup-x64.exe','SHA256SUMS.txt')
           foreach ($name in $files[0..1]) {
@@ -90,6 +90,8 @@ jobs:
           }
           $tip = gh api repos/uqruu8/Glimvo/commits/main --jq .sha
           if ($tip -ne '9dc6448ca6ca37b390321b75732c8792e6b5524f') { throw 'Main changed' }
+          $refs = gh api repos/uqruu8/Glimvo/git/matching-refs/tags/v1.4.0 --jq '.[].ref'
+          if ($LASTEXITCODE -or $refs -contains 'refs/tags/v1.4.0') { throw 'Cannot confirm unused tag' }
           gh release create v1.4.0 @files --target 9dc6448ca6ca37b390321b75732c8792e6b5524f --title 'Glimvo 1.4.0' --notes 'New app and installer icons, a distinct recording indicator and warmer dark colors. Windows 10 and 11 x64. Installer and portable builds are unsigned. Verify downloads with SHA256SUMS.txt.' --latest
           if ($LASTEXITCODE) { throw 'Publication failed' }
           gh release view v1.4.0 --json url,assets,isDraft
