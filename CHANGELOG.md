@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.1 - 2026-12-22
+
+- Prevent the edges of the capture hint from flickering during fast pointer movement before a drag.
+
 ## 1.5.0 - 2026-12-22
 
 - Keep shared selection edges visible while dragging and show dimensions above coordinates and pixel color.

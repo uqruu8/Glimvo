@@ -277,39 +277,7 @@ impl View {
         let h = h.min((r.bottom - r.top).max(1));
         let left = place(x, w, r.left - self.r.x, r.right - self.r.x);
         let top = place(y, h, r.top - self.r.y, r.bottom - self.r.y);
-        // Keep the overlapping part visible until the replacement is ready.
-        let saved = SaveDC(dc);
-        if saved != 0 {
-            ExcludeClipRect(dc, left, top, left + w, top + h);
-            self.frame(dc, true);
-        }
-        if let Some(r) = previous {
-            for (x, y, w, h) in [
-                (r.x, r.y, 2, r.h),
-                ((r.x + r.w - 2).max(0), r.y, 2, r.h),
-                (r.x, r.y, r.w, 2),
-                (r.x, (r.y + r.h - 2).max(0), r.w, 2),
-            ] {
-                BitBlt(dc, x, y, w, h, self.shot.dc, x, y, SRCCOPY);
-            }
-        }
         let b = self.hud;
-        BitBlt(
-            dc,
-            b.left,
-            b.top,
-            b.right - b.left,
-            b.bottom - b.top,
-            self.shot.dc,
-            b.left,
-            b.top,
-            SRCCOPY,
-        );
-        if saved != 0 {
-            RestoreDC(dc, saved);
-        } else {
-            self.frame(dc, false);
-        }
         self.hud = RECT {
             left,
             top,
@@ -318,15 +286,66 @@ impl View {
         };
         SelectObject(dc, old);
         let target = dc;
-        let capacity = self.badge.as_ref().map_or((0, 0), screen::Surface::size);
-        if capacity.0 < w || capacity.1 < h {
-            self.badge = screen::Surface::new(w.max(capacity.0), h.max(capacity.1)).ok();
+        let hover = self.start.is_none() && !self.window_mode(self.end) && previous.is_none();
+        let mut dirty = self.hud;
+        let joined = hover && IntersectRect(&mut RECT::default(), &b, &self.hud) != 0;
+        if joined {
+            UnionRect(&mut dirty, &b, &self.hud);
         }
-        let dc = self.badge.as_ref().map_or(target, |surface| surface.dc);
+        let (bw, bh) = (dirty.right - dirty.left, dirty.bottom - dirty.top);
+        let (cw, ch) = self.badge.as_ref().map_or((0, 0), screen::Surface::size);
+        if cw < bw || ch < bh {
+            let scale = if hover { 2 } else { 1 };
+            self.badge =
+                screen::Surface::new(cw.max(bw).max(w * scale), ch.max(bh).max(h * scale)).ok();
+        }
+        let buffer = self.badge.as_ref().map_or(target, |surface| surface.dc);
+        let restore = |dest, x, y, r: RECT| {
+            BitBlt(
+                dest,
+                x,
+                y,
+                r.right - r.left,
+                r.bottom - r.top,
+                self.shot.dc,
+                r.left,
+                r.top,
+                SRCCOPY,
+            );
+        };
+        if hover && buffer != target {
+            if joined {
+                restore(buffer, 0, 0, dirty);
+            }
+        } else {
+            // Keep the overlapping part visible until the replacement is ready.
+            let saved = SaveDC(dc);
+            if saved != 0 {
+                ExcludeClipRect(dc, left, top, left + w, top + h);
+                self.frame(dc, true);
+            }
+            if let Some(r) = previous {
+                for (x, y, w, h) in [
+                    (r.x, r.y, 2, r.h),
+                    ((r.x + r.w - 2).max(0), r.y, 2, r.h),
+                    (r.x, r.y, r.w, 2),
+                    (r.x, (r.y + r.h - 2).max(0), r.w, 2),
+                ] {
+                    BitBlt(dc, x, y, w, h, self.shot.dc, x, y, SRCCOPY);
+                }
+            }
+            restore(dc, b.left, b.top, b);
+            if saved != 0 {
+                RestoreDC(dc, saved);
+            } else {
+                self.frame(dc, false);
+            }
+        }
+        let dc = buffer;
         let old = SelectObject(dc, self.font);
         let mut card = self.hud;
         if dc != target {
-            OffsetRect(&mut card, -left, -top);
+            OffsetRect(&mut card, -dirty.left, -dirty.top);
         }
         SetDCBrushColor(dc, theme::BASE);
         FillRect(dc, &card, GetStockObject(DC_BRUSH));
@@ -359,7 +378,10 @@ impl View {
         }
         SelectObject(dc, old);
         if dc != target {
-            BitBlt(target, left, top, w, h, dc, 0, 0, SRCCOPY);
+            BitBlt(target, dirty.left, dirty.top, bw, bh, dc, 0, 0, SRCCOPY);
+            if hover && !joined && b.right > b.left {
+                restore(target, b.left, b.top, b);
+            }
         }
     }
 }
@@ -393,7 +415,7 @@ mod tests {
     #[test]
     fn reversing_drag_preserves_shared_edge_and_restores_old_edge() {
         unsafe {
-            let area = Area::between((0, 0), (640, 512));
+            let area = Area::between((0, 0), (1024, 512));
             let shot = screen::Surface::new(area.w, area.h).unwrap();
             let canvas = screen::Surface::new(area.w, area.h).unwrap();
             let background = 0x00345678;
@@ -408,6 +430,30 @@ mod tests {
                 FillRect(dc, &rect, GetStockObject(DC_BRUSH));
             }
             let mut view = View::for_test(null_mut(), area, shot);
+            for end in [
+                (10, 20),
+                (55, 26),
+                (18, 24),
+                (25, 300),
+                (250, 300),
+                (15, 12),
+            ] {
+                let old = view.hud;
+                view.end = end;
+                view.outline(canvas.dc, None);
+                let r = view.hud;
+                for y in [r.top, r.bottom - 1] {
+                    for x in [r.left, r.right - 1] {
+                        assert!(matches!(
+                            GetPixel(canvas.dc, x, y),
+                            theme::BASE | theme::ACCENT
+                        ));
+                    }
+                }
+                if old.right > old.left && old.top < r.top {
+                    assert_eq!(GetPixel(canvas.dc, old.left, old.top), background);
+                }
+            }
             view.start = Some((40, 20));
             view.end = (480, 420);
             view.outline(canvas.dc, None);
