@@ -7,11 +7,11 @@ use windows_sys::Win32::{
 pub const fn rgb(hex: u32) -> u32 {
     ((hex & 255) << 16) | (hex & 0xff00) | (hex >> 16)
 }
-pub const BASE: u32 = rgb(0x171420);
-pub const SURFACE: u32 = rgb(0x29243B);
-pub const ACCENT: u32 = rgb(0xAE97FF);
-pub const INK: u32 = rgb(0xF7F5FF);
-const PRESSED: u32 = rgb(0x51436E);
+pub const BASE: u32 = rgb(0x151019);
+pub const SURFACE: u32 = rgb(0x2D2035);
+pub const ACCENT: u32 = rgb(0xC69BFF);
+pub const INK: u32 = rgb(0xFFF0DA);
+const PRESSED: u32 = rgb(0x584066);
 
 pub unsafe fn titlebar(hwnd: HWND) {
     titlebar_mode(hwnd, true)

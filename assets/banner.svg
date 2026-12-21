@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="336" viewBox="0 0 1200 336" role="img" aria-label="Glimvo">
+<defs>
+<radialGradient id="night"><stop stop-color="#321537"/><stop offset="1" stop-color="#100c16"/></radialGradient>
+<g id="lines" fill="none" stroke-width="2"><path stroke="#9765ae" opacity="0.35" d="M-60 -10q-90 44 -90 134v60q0 85 -155 130" transform="translate(130 0)"/><path stroke="#9765ae" opacity="0.39999999999999997" d="M-40 -10q-90 44 -90 134v60q0 85 -155 130" transform="translate(130 0)"/><path stroke="#9765ae" opacity="0.44999999999999996" d="M-20 -10q-90 44 -90 134v60q0 85 -155 130" transform="translate(130 0)"/><path stroke="#ffb566" opacity="1" d="M0 -10q-90 44 -90 134v60q0 85 -155 130" transform="translate(130 0)"/><path stroke="#9765ae" opacity="0.55" d="M20 -10q-90 44 -90 134v60q0 85 -155 130" transform="translate(130 0)"/><path stroke="#9765ae" opacity="0.6" d="M40 -10q-90 44 -90 134v60q0 85 -155 130" transform="translate(130 0)"/><path stroke="#9765ae" opacity="0.65" d="M60 -10q-90 44 -90 134v60q0 85 -155 130" transform="translate(130 0)"/><path stroke="#9765ae" opacity="0.7" d="M80 -10q-90 44 -90 134v60q0 85 -155 130" transform="translate(130 0)"/><path stroke="#9765ae" opacity="0.75" d="M100 -10q-90 44 -90 134v60q0 85 -155 130" transform="translate(130 0)"/></g>
+</defs>
+<rect width="1200" height="336" rx="24" fill="url(#night)"/>
+<use href="#lines"/><use href="#lines" transform="rotate(180 600 168)"/>
+<g transform="translate(340 55) scale(5)"><path fill="#c69bff" fill-rule="evenodd" d="M9 4H23Q29 4 29 10V11H24.5V10.5Q24.5 8.5 22.5 8.5H9.5Q7.5 8.5 7.5 10.5V21.5Q7.5 23.5 9.5 23.5H22.5Q24.5 23.5 24.5 21.5V21H29V22Q29 28 23 28H9Q3 28 3 22V10Q3 4 9 4ZM13 14H21V18H13Z"/><rect x="23" y="13" width="6" height="6" rx="1" fill="#ffb566"/></g>
+<g font-family="Arial,DejaVu Sans,sans-serif" text-anchor="middle">
+<text x="700" y="183" font-weight="700" font-size="110" letter-spacing="-5" fill="#fff0da">Glimvo</text>
+<text x="600" y="259" font-size="32" fill="#d6b7f6" direction="ltr">Offline screen capture and recording</text>
+</g></svg>

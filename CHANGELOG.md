@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Refresh the app, installer and tray icons. Recording uses a larger coral circle in place of the amber square.
+- Warm the dark UI palette and add local English and Arabic README banners.
+
 ## 1.3.0 - 2026-12-22
 
 - Show or hide the pointer in MP4 and GIF recordings under **Settings → Capture**. It stays visible by default.

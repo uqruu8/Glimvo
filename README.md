@@ -4,16 +4,16 @@
 <div align="center">
 
 <a href="https://github.com/uqruu8/Glimvo">
-  <img src="https://socialify.dev/uqruu8/Glimvo/image?description=1&font=Inter&forks=1&issues=1&language=1&name=1&owner=1&pattern=Signal&stargazers=1&theme=Dark" alt="Glimvo" width="100%" />
+  <img src="assets/banner.svg" alt="Glimvo | Offline screen capture and recording" width="100%" />
 </a>
 
 <br />
 
 <a href="https://github.com/uqruu8/Glimvo/releases/latest">
-  <img src="https://img.shields.io/github/v/release/uqruu8/Glimvo?style=flat-square&color=7c3aed" alt="Latest Release" />
+  <img src="https://img.shields.io/github/v/release/uqruu8/Glimvo?style=flat-square&color=8955bd" alt="Latest Release" />
 </a>
 <a href="https://github.com/uqruu8/Glimvo/releases">
-  <img src="https://img.shields.io/github/downloads/uqruu8/Glimvo/total?style=flat-square&color=7c3aed" alt="Downloads" />
+  <img src="https://img.shields.io/github/downloads/uqruu8/Glimvo/total?style=flat-square&color=8955bd" alt="Downloads" />
 </a>
 <a href="LICENSE">
   <img src="https://img.shields.io/github/license/uqruu8/Glimvo?style=flat-square" alt="License" />
@@ -22,7 +22,6 @@
 </div>
 
 
-# Glimvo
 
 Glimvo is a small, offline screen capture and recording app for Windows 10 and 11 x64. It lives in the system tray so you can grab a screenshot, mark it up and paste it without opening a separate editor. The app is written entirely in Rust and uses native Windows APIs. No account, uploads or telemetry.
 
