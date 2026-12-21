@@ -393,6 +393,40 @@ mod tests {
         }
     }
     #[test]
+    fn reversing_drag_preserves_shared_edge_and_restores_old_edge() {
+        unsafe {
+            let area = Area::between((0, 0), (640, 512));
+            let shot = screen::Surface::new(area.w, area.h).unwrap();
+            let canvas = screen::Surface::new(area.w, area.h).unwrap();
+            let background = 0x00345678;
+            let rect = RECT {
+                left: 0,
+                top: 0,
+                right: area.w,
+                bottom: area.h,
+            };
+            for dc in [shot.dc, canvas.dc] {
+                SetDCBrushColor(dc, background);
+                FillRect(dc, &rect, GetStockObject(DC_BRUSH));
+            }
+            let mut view = View::for_test(null_mut(), area, shot);
+            view.start = Some((40, 20));
+            view.end = (480, 420);
+            view.outline(canvas.dc, None);
+            assert!(view.hud.top > 60);
+            assert_eq!(GetPixel(canvas.dc, 40, 60), theme::ACCENT);
+            assert_eq!(GetPixel(canvas.dc, 479, 60), theme::ACCENT);
+
+            let previous = view.frame_bounds();
+            view.end = (300, 320);
+            view.outline(canvas.dc, previous);
+            assert!(view.hud.top > 60);
+            assert_eq!(GetPixel(canvas.dc, 40, 60), theme::ACCENT);
+            assert_eq!(GetPixel(canvas.dc, 479, 60), background);
+            assert_eq!(GetPixel(canvas.dc, 299, 60), theme::ACCENT);
+        }
+    }
+    #[test]
     fn recording_gesture() {
         assert!(is_click((0, 0), (2, 3)));
         assert!(!is_click((45, 50), (39, 51)))
