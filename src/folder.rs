@@ -148,6 +148,25 @@ pub fn ensure(path: &Path) -> Result<(), String> {
     }
     std::fs::create_dir_all(path).map_err(|e| tr!(FolderError, e))
 }
+pub fn open_releases(owner: HWND) -> Result<(), String> {
+    unsafe {
+        check(CoInitializeEx(null_mut(), COINIT_APARTMENTTHREADED as _))?;
+        let _apt = Apartment;
+        let status = ShellExecuteW(
+            owner,
+            windows_sys::w!("open"),
+            windows_sys::w!("https://github.com/uqruu8/Glimvo/releases/latest"),
+            null_mut(),
+            null_mut(),
+            SW_SHOWNORMAL,
+        );
+        if status as isize <= 32 {
+            return Err(tr!(BrowserFailed).into());
+        }
+        Ok(())
+    }
+}
+
 pub fn open(path: &Path) -> Result<(), String> {
     ensure(path)?;
     unsafe {

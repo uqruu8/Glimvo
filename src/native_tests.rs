@@ -483,7 +483,8 @@ fn native_controls_and_dib() {
                 for (id, padding) in settings::Page::ALL
                     .into_iter()
                     .map(|page| (page.tab(), 60))
-                    .chain((20..=24).map(|id| (id, 90)))
+                    .chain((20..=23).map(|id| (id, 90)))
+                    .chain([(24, 106)])
                     .chain([(ui::APPLY, 0), (ui::CANCEL, 0)])
                 {
                     let label = p.text(id as i32);
@@ -741,6 +742,28 @@ fn preference_file_round_trip() {
     }
 }
 #[test]
+fn update_command_is_in_the_tray_menu() {
+    let (send, _) = mpsc::channel();
+    let app = App::new(null_mut(), Config::default(), send);
+    unsafe {
+        let menu = app.tray_menu().unwrap();
+        let mut label = [0; 64];
+        let len = GetMenuStringW(
+            menu,
+            CHECK_UPDATES as _,
+            label.as_mut_ptr(),
+            64,
+            MF_BYCOMMAND,
+        );
+        DestroyMenu(menu);
+        assert_eq!(
+            String::from_utf16_lossy(&label[..len as usize]),
+            tr!(CheckUpdates)
+        );
+    }
+}
+
+#[test]
 fn open_captures_during_scroll_keeps_the_session() {
     let (send, _) = mpsc::channel();
     let config = Config {
@@ -822,7 +845,12 @@ unsafe fn verify_interactions() {
     app.preference_event(WM_COMMAND, 24).unwrap();
     app.preference_event(WM_COMMAND, 29).unwrap();
     let draft = app.settings.as_ref().unwrap().read().unwrap();
-    assert!(!draft.history);
+    assert!(draft.copy && !draft.history);
+    app.preference_event(WM_COMMAND, 21).unwrap();
+    app.preference_event(WM_COMMAND, 24).unwrap();
+    let manual = app.settings.as_ref().unwrap().draft();
+    assert!(!manual.copy && manual.history);
+    app.preference_event(WM_COMMAND, 21).unwrap();
     assert_eq!(draft.fps, 60);
     app.preference_event(WM_COMMAND, 23).unwrap();
     assert!(!app.settings.as_ref().unwrap().read().unwrap().toast);

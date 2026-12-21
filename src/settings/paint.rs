@@ -526,7 +526,7 @@ impl Canvas<'_> {
                 );
             }
             Page::Capture => {
-                for i in 1..7 {
+                for i in [1, 3, 4, 5, 6] {
                     self.line(CARD_TOP + i * SWITCH_ROW);
                 }
                 self.label(tr!(Codec), [INSET, CODEC_Y, 230, 32]);
@@ -689,7 +689,17 @@ impl Canvas<'_> {
                     bg
                 };
                 self.round(self.rect, 10, fill, border(fill));
-                self.label(&label, [12, 0, w - 90, h]);
+                if id == 24 {
+                    self.text(
+                        &label,
+                        self.bounds([28, 0, w - 106, h]),
+                        &f.regular,
+                        c.muted,
+                        DT_LEFT,
+                    );
+                } else {
+                    self.label(&label, [12, 0, w - 90, h]);
+                }
                 let track = if selected {
                     c.primary(hover, down)
                 } else {
@@ -698,7 +708,13 @@ impl Canvas<'_> {
                 let x = w - 56;
                 let y = (h - 24) / 2;
                 self.round(self.bounds([x, y, 44, 24]), 12, track, track);
-                let size = if down { 20 } else { 18 };
+                let size = if down {
+                    16
+                } else if hover {
+                    20
+                } else {
+                    18
+                };
                 let x = x + if selected { 32 } else { 12 };
                 let thumb = if selected { c.on_accent } else { rgb(0xFFFFFF) };
                 self.round(

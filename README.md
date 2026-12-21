@@ -32,6 +32,8 @@ Glimvo is a small, offline screen capture and recording app for Windows 10 and 1
 
 The installer adds a Start menu shortcut for your account. Desktop and startup shortcuts are optional. The portable version runs from one file in a writable folder. It creates `glimvo.ini` beside the EXE when you first apply settings or change language.
 
+Glimvo contacts GitHub only when you choose **Check for updates** in the tray menu. If a newer version is available or the check fails, choose **Yes** to open the [latest release](https://github.com/uqruu8/Glimvo/releases/latest) in your browser. Glimvo never downloads or installs updates automatically.
+
 Exit Glimvo before upgrading. Both files are unsigned. You can check the SHA-256 hash of your download against the list above.
 
 The portable EXE is **579.5 KiB** (593,408 bytes). On Windows 10, Glimvo used about 8 MiB of memory at idle and recorded 0 ms of CPU time over five seconds. It runs no idle timers. Memory use varies with the display and open tools.
@@ -40,7 +42,7 @@ The portable EXE is **579.5 KiB** (593,408 bytes). On Windows 10, Glimvo used ab
 
 Left-click the violet G in the tray to select a region. Right-click for Settings and other tools. By default, Glimvo copies the image for `Ctrl+V` and saves a PNG in `Pictures\Glimvo`.
 
-Copied images can appear in Windows clipboard history (`Win+V`) by default. Glimvo asks Windows to keep redacted images out of history and all captures out of cloud sync. Turn off **Clipboard history** in **Settings → Capture** to exclude all captures from history.
+Copied images can appear in Windows clipboard history (`Win+V`) by default. Glimvo asks Windows to keep redacted images out of history and all captures out of cloud sync. Turn off **Allow clipboard history** in **Settings → Capture** to exclude all captures from history.
 
 | Default shortcut | Action |
 | --- | --- |

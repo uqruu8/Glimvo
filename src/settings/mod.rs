@@ -120,17 +120,16 @@ impl Settings {
         p.button(tr!(RestoreLook), RESET_LOOK, [END - 166, 24, 166, 34])?;
         p.host.set(p.skin.pane.body);
         p.general(c)?;
-        for (i, (title, on)) in [
-            (tr!(EditFirst), c.edit),
-            (tr!(CopyImage), c.copy),
-            (tr!(Save), c.save),
-            (tr!(ShowPreview), c.toast),
-            (tr!(History), c.history),
+        for (i, (id, title, on)) in [
+            (20, tr!(EditFirst), c.edit),
+            (21, tr!(CopyImage), c.copy),
+            (24, tr!(History), c.history),
+            (22, tr!(Save), c.save),
+            (23, tr!(ShowPreview), c.toast),
         ]
         .into_iter()
         .enumerate()
         {
-            let id = 20 + i;
             p.button(
                 title,
                 id,

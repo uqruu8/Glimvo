@@ -81,7 +81,7 @@ fn windows_resources() {
 fn main() {
     if std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc") {
         println!("cargo:rustc-link-lib=delayimp");
-        for dll in ["mfplat", "mfreadwrite"] {
+        for dll in ["mfplat", "mfreadwrite", "winhttp"] {
             println!("cargo:rustc-link-arg-bin=glimvo=/DELAYLOAD:{dll}.dll");
         }
     }

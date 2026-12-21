@@ -19,6 +19,7 @@ mod record;
 mod screen;
 mod settings;
 mod ui;
+mod update;
 use model::*;
 use screen::{scroll, selector::View};
 use std::{
@@ -34,6 +35,7 @@ use windows_sys::Win32::{
 };
 const LEAVE: u32 = 0x2a3;
 const TRAY: u32 = WM_APP + 1;
+const CHECK_UPDATES: usize = 15;
 const EVENT: u32 = WM_APP + 2;
 const DONE: u32 = WM_APP + 3;
 const RESTORE_TRAY: u32 = WM_APP + 4;
@@ -299,7 +301,7 @@ impl App {
             unsafe { ed.p.show() }
         }
     }
-    unsafe fn menu(&mut self) -> Result<(), String> {
+    unsafe fn tray_menu(&self) -> Result<HMENU, String> {
         let keys = self.c.bindings()?;
         let menu = CreatePopupMenu();
         if menu.is_null() {
@@ -353,10 +355,14 @@ impl App {
             (14, tr!(LastRegion)),
             (6, tr!(Open)),
             (7, tr!(SettingsMenu)),
+            (CHECK_UPDATES, tr!(CheckUpdates)),
             (13, tr!(About)),
             (9, tr!(Exit)),
         ] {
             if self.scroll.is_none() || matches!(id, 6 | 9) {
+                if id == 7 {
+                    AppendMenuW(menu, MF_SEPARATOR, 0, null_mut());
+                }
                 let flags = if id == 14 && self.last_region.is_none() {
                     MF_GRAYED
                 } else {
@@ -372,6 +378,10 @@ impl App {
                 AppendMenuW(menu, flags, id, wide(&title).as_ptr());
             }
         }
+        Ok(menu)
+    }
+    unsafe fn menu(&mut self) -> Result<(), String> {
+        let menu = self.tray_menu()?;
         let mut pt = POINT::default();
         GetCursorPos(&mut pt);
         SetForegroundWindow(self.hwnd);
@@ -386,7 +396,11 @@ impl App {
         );
         DestroyMenu(menu);
         PostMessageW(self.hwnd, WM_NULL, 0, 0);
-        self.run(id as _)
+        match id as usize {
+            0 => Ok(()),
+            CHECK_UPDATES => update::start(),
+            command => self.run(command),
+        }
     }
     unsafe fn run(&mut self, id: usize) -> Result<(), String> {
         if id == 9
