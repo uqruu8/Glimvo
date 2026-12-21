@@ -29,7 +29,8 @@ Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
 ShowLanguageDialog=yes
-CloseApplications=no
+CloseApplications=yes
+CloseApplicationsFilter=Glimvo.exe
 RestartApplications=no
 
 [Languages]

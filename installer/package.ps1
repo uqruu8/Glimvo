@@ -43,6 +43,14 @@ foreach ($lang in 'en','ar') {
         if ((Test-Path -LiteralPath $link) -ne $expected) { throw "Unexpected shortcut state for $link" }
         if ($expected -and $shell.CreateShortcut($link).TargetPath -ne $app) { throw "Wrong shortcut target for $link" }
     }
+    if ($lang -eq 'en') {
+        $running = Start-Process -FilePath $app -WindowStyle Hidden -PassThru
+        if (!$running.WaitForInputIdle(15000) -or $running.HasExited) { throw 'Glimvo did not start' }
+        Invoke-SetupProcess $setup.FullName "$silent /LANG=$lang /CLOSEAPPLICATIONS /NORESTARTAPPLICATIONS"
+        if (!$running.WaitForExit(10000)) { throw 'Setup did not close the running app' }
+        if ((Get-FileHash $app).Hash -ne (Get-FileHash $source).Hash) { throw 'Upgrade EXE mismatch' }
+        Write-Host 'Verified upgrade while Glimvo was running'
+    }
     Invoke-SetupProcess ($entry.UninstallString.Trim('"')) $silent
     if ((Test-Path -LiteralPath $app) -or (Test-Path -LiteralPath $key)) { throw 'Uninstall failed' }
     foreach ($link in $links) {

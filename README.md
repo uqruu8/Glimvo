@@ -34,7 +34,7 @@ The installer adds a Start menu shortcut for your account. Desktop and startup s
 
 Glimvo contacts GitHub only when you choose **Check for updates** in the tray menu. If a newer version is available or the check fails, choose **Yes** to open the [latest release](https://github.com/uqruu8/Glimvo/releases/latest) in your browser. Glimvo never downloads or installs updates automatically.
 
-Exit Glimvo before upgrading. Both files are unsigned. You can check the SHA-256 hash of your download against the list above.
+Finish edits and recordings before upgrading. Setup can ask to close Glimvo. Exit the portable app before replacing it. Both files are unsigned. You can check the SHA-256 hash of your download against the list above.
 
 On Windows 10, Glimvo used about 8 MiB of memory at idle and recorded 0 ms of CPU time over five seconds. It runs no idle timers. Memory use varies with the display and open tools.
 

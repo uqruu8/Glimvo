@@ -87,8 +87,16 @@ fn settings_path() -> std::path::PathBuf {
         .unwrap_or_default()
         .with_file_name("glimvo.ini")
 }
+thread_local! {
+    static UPDATE_READY: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
 unsafe extern "system" fn proc(hwnd: HWND, msg: u32, w: usize, l: isize) -> isize {
     match msg {
+        WM_QUERYENDSESSION if l as u32 & ENDSESSION_CLOSEAPP != 0 => UPDATE_READY.get() as isize,
+        WM_ENDSESSION if w != 0 && l as u32 & ENDSESSION_CLOSEAPP != 0 => {
+            PostMessageW(hwnd, EVENT, WM_CLOSE as _, 0);
+            0
+        }
         n if n >= 0xc000 && TASKBAR.get() == Some(&n) => {
             PostMessageW(hwnd, RESTORE_TRAY, 0, 0);
             0
@@ -292,6 +300,14 @@ impl App {
             jobs: 0,
             quit: false,
         }
+    }
+    fn ready_for_update(&self) -> bool {
+        self.jobs == 0
+            && self.scroll.is_none()
+            && self.view.is_none()
+            && self.editor.is_none()
+            && self.settings.is_none()
+            && self.recording.is_none()
     }
     fn finish_edit(&mut self, ok: bool) {
         self.exporting = false;
@@ -963,6 +979,7 @@ unsafe fn start() -> Result<(), String> {
         if app.quit && app.jobs == 0 {
             break;
         }
+        UPDATE_READY.set(app.ready_for_update());
         if GetMessageW(&mut m, null_mut(), 0, 0) <= 0 {
             break;
         }

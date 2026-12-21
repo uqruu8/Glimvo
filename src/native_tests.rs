@@ -776,9 +776,23 @@ fn open_captures_during_scroll_keeps_the_session() {
         h: area.h,
         data: vec![0; 20 * 80 * 4],
     };
+    assert!(app.ready_for_update());
     app.scroll = Some(scroll::Scroll::new(area, shot).unwrap());
+    assert!(!app.ready_for_update());
     assert_eq!(unsafe { app.run(6) }, Err(tr!(FolderPath).into()));
     assert_eq!(app.scroll.unwrap().parts, 1);
+}
+
+#[test]
+fn installer_shutdown_waits_for_work() {
+    let (send, _) = mpsc::channel();
+    let mut app = App::new(null_mut(), Config::default(), send);
+    for jobs in [0, 1, 0] {
+        app.jobs = jobs;
+        UPDATE_READY.set(app.ready_for_update());
+        let allowed = unsafe { proc(null_mut(), WM_QUERYENDSESSION, 0, ENDSESSION_CLOSEAPP as _) };
+        assert_eq!(allowed != 0, jobs == 0);
+    }
 }
 
 #[test]

@@ -7,6 +7,7 @@
 - Zoom in on long captures with Ctrl and the mouse wheel. Hold Space and drag to pan. Ctrl+0 fits the image to the window.
 - Select a region with the keyboard. Press Enter at each corner and use the arrow keys for precise adjustments.
 - Small edits keep just the affected rows for undo. Pinned images stay unchanged.
+- Setup can ask Windows to close a running copy before upgrading. Finish any recording or edit first.
 
 ## 1.1.0 - 2026-12-21
 
