@@ -594,25 +594,16 @@ fn native_controls_and_dib() {
             PeekMessageW(&mut restore, hidden, RESTORE_TRAY, RESTORE_TRAY, PM_REMOVE),
             0
         );
-        let mut view = View {
-            hwnd: hidden,
-            r: Area {
-                x: -100,
-                y: -10,
-                w: 100,
-                h: 100,
-            },
-            shot: surface,
-            start: Some((85, 90)),
-            dragged: false,
-            end: (85, 90),
-            action: 1,
-            previous: None,
-            windows: vec![],
-            hovered: None,
-            hud: RECT::default(),
-            font: ui::Panel::font(96),
-        };
+        let r = Area::between((-100, -10), (0, 90));
+        let mut view = View::for_test(hidden, r, surface);
+        view.start = Some((85, 90));
+        view.end = (85, 90);
+        for end in [(1, 99), (99, 1), (85, 45), (5, 90), (99, 99)] {
+            view.drag(end);
+            assert_eq!(view.end, end);
+            assert_eq!(view.start, Some((85, 90)));
+            assert!(view.hud.right > view.hud.left && view.hud.bottom > view.hud.top);
+        }
         view.drag((10, 15));
         assert_eq!(view.point(0x0040ffff), (0, 64));
         assert_eq!(
@@ -659,24 +650,17 @@ fn native_controls_and_dib() {
                 data: [35, 11, 0, 0].repeat(10000),
             })
             .unwrap();
-            let mut view = View {
-                hwnd,
-                r,
-                shot,
-                start: Some((10, 10)),
-                dragged: false,
-                end: (11, 12),
-                action: 4,
-                windows: vec![screen::Target {
-                    area: Area::between((2, 4), (50, 28)),
-                    title: "Synthetic".into(),
-                    window: Default::default(),
-                }],
-                hovered: Some(0),
-                hud: RECT::default(),
-                font: ui::Panel::font(96),
-                previous: Some(Area::between((-75, 0), (-55, 16))),
-            };
+            let mut view = View::for_test(hwnd, r, shot);
+            view.start = Some((10, 10));
+            view.end = (11, 12);
+            view.action = 4;
+            view.windows.push(screen::Target {
+                area: Area::between((2, 4), (50, 28)),
+                title: "Synthetic".into(),
+                window: Default::default(),
+            });
+            view.hovered = Some(0);
+            view.previous = Some(Area::between((-75, 0), (-55, 16)));
             for action in [4, 5] {
                 view.action = action;
                 view.dragged = false;

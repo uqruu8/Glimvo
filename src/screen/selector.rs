@@ -23,6 +23,25 @@ impl Drop for View {
     }
 }
 impl View {
+    #[cfg(test)]
+    pub(crate) unsafe fn for_test(hwnd: HWND, r: Area, shot: screen::Surface) -> Self {
+        Self {
+            hwnd,
+            r,
+            shot,
+            start: None,
+            dragged: false,
+            end: (0, 0),
+            action: 1,
+            previous: None,
+            windows: Vec::new(),
+            hovered: None,
+            hud: RECT::default(),
+            badge: None,
+            font: ui::Panel::font(96),
+        }
+    }
+
     pub unsafe fn select(action: usize, last: Option<Area>) -> Result<Self, String> {
         let r = screen::desktop();
         let windows = if matches!(action, 3..=5) {
@@ -98,20 +117,29 @@ impl View {
             self.start.map(|p| Area::between(p, self.end))
         }
     }
+    fn frame_bounds(&self) -> Option<Area> {
+        let mut r = self.bounds()?;
+        r.w = r.w.max(1);
+        r.h = r.h.max(1);
+        r.x = r.x.min(self.r.w - r.w);
+        r.y = r.y.min(self.r.h - r.h);
+        Some(r)
+    }
     pub unsafe fn drag(&mut self, end: Pt) {
         if end == self.end {
             return;
         }
-        let dc = GetDC(self.hwnd);
-        if dc.is_null() {
-            return;
-        }
-        let previous = self.bounds();
+        let previous = self.frame_bounds();
         if self.start.is_some_and(|p| !is_click(p, end)) {
             self.dragged = true;
         }
         self.end = end;
         self.hovered = screen::hit(&self.windows, end);
+        let dc = GetDC(self.hwnd);
+        if dc.is_null() {
+            InvalidateRect(self.hwnd, std::ptr::null(), 0);
+            return;
+        }
         self.outline(dc, previous);
         ReleaseDC(self.hwnd, dc);
     }
@@ -132,6 +160,34 @@ impl View {
             self.r.x + (self.end.0 + dx).clamp(0, self.r.w - 1),
             self.r.y + (self.end.1 + dy).clamp(0, self.r.h - 1),
         );
+    }
+    unsafe fn frame(&self, dc: HDC, protect: bool) {
+        if let Some(r) = self.frame_bounds() {
+            let mut rect = RECT {
+                left: r.x,
+                top: r.y,
+                right: r.x + r.w,
+                bottom: r.y + r.h,
+            };
+            SetDCBrushColor(dc, theme::ACCENT);
+            FrameRect(dc, &rect, GetStockObject(DC_BRUSH));
+            let inset = r.w > 3 && r.h > 3;
+            if inset {
+                SetDCBrushColor(dc, theme::BASE);
+                InflateRect(&mut rect, -1, -1);
+                FrameRect(dc, &rect, GetStockObject(DC_BRUSH));
+            }
+            // Erasing the previous frame must not punch holes in shared edges.
+            if protect {
+                let d = if inset { 2 } else { 1 };
+                let (x, y) = (r.x, r.y);
+                let (right, bottom) = (x + r.w, y + r.h);
+                ExcludeClipRect(dc, x, y, right, y + d);
+                ExcludeClipRect(dc, x, bottom - d, right, bottom);
+                ExcludeClipRect(dc, x, y, x + d, bottom);
+                ExcludeClipRect(dc, right - d, y, right, bottom);
+            }
+        }
     }
     unsafe fn outline(&mut self, dc: HDC, previous: Option<Area>) {
         let (x, y) = self.end;
@@ -180,7 +236,8 @@ impl View {
             (_, _, Some(_)) => tr!(ReuseHint),
             _ => "",
         };
-        let (label, hint) = if self.start.is_some() && !self.window_mode(self.end) {
+        let numeric = self.start.is_some() && !self.window_mode(self.end);
+        let (label, hint) = if numeric {
             label.split_once("   ·   ").unwrap_or((&label, hint))
         } else {
             (label.as_str(), hint)
@@ -225,6 +282,9 @@ impl View {
         if saved != 0 {
             ExcludeClipRect(dc, left, top, left + w, top + h);
         }
+        if saved != 0 {
+            self.frame(dc, true);
+        }
         if let Some(r) = previous {
             for (x, y, w, h) in [
                 (r.x, r.y, 2, r.h),
@@ -247,24 +307,10 @@ impl View {
             b.top,
             SRCCOPY,
         );
-        if let Some(r) = self.bounds() {
-            let mut rect = RECT {
-                left: r.x,
-                top: r.y,
-                right: r.x + r.w,
-                bottom: r.y + r.h,
-            };
-            SetDCBrushColor(dc, theme::ACCENT);
-            if r.w > 0 && r.h > 0 {
-                FrameRect(dc, &rect, GetStockObject(DC_BRUSH));
-            }
-            if r.w > 3 && r.h > 3 {
-                InflateRect(&mut rect, -1, -1);
-                FrameRect(dc, &rect, GetStockObject(DC_BRUSH));
-            }
-        }
         if saved != 0 {
             RestoreDC(dc, saved);
+        } else {
+            self.frame(dc, false);
         }
         self.hud = RECT {
             left,
@@ -295,12 +341,13 @@ impl View {
         }
         FillRect(dc, &stripe, GetStockObject(DC_BRUSH));
         SetBkMode(dc, TRANSPARENT as _);
+        let rtl = i18n::rtl() && !numeric;
         let flags = DT_CENTER
             | DT_SINGLELINE
             | DT_VCENTER
             | DT_END_ELLIPSIS
             | DT_NOPREFIX
-            | if i18n::rtl() { DT_RTLREADING } else { 0 };
+            | if rtl { DT_RTLREADING } else { 0 };
         let mut rect = card;
         InflateRect(&mut rect, -8, -7);
         rect.bottom -= second;
