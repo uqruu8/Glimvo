@@ -189,6 +189,7 @@ pub struct Config {
     pub history: bool,
     pub fps: u32,
     pub hevc: bool,
+    pub cursor: bool,
     pub save: bool,
     pub toast: bool,
     pub edit: bool,
@@ -209,6 +210,7 @@ impl Default for Config {
             history: true,
             fps: 30,
             hevc: false,
+            cursor: true,
             save: true,
             toast: true,
             edit: false,
@@ -432,7 +434,7 @@ impl Config {
     }
     pub fn encode(&self) -> String {
         let mut text = format!(
-            "{}\n{}\n{}\n{} {} {} {} {} {} {}\n{}\n",
+            "{}\n{}\n{}\n{} {} {} {} {} {} {}{}\n{}\n",
             self.dir.display(),
             self.pattern,
             self.keys,
@@ -443,6 +445,7 @@ impl Config {
             self.history,
             self.fps,
             self.hevc,
+            if self.cursor { "" } else { " false" },
             self.language
         );
         self.appearance.append(&mut text);
@@ -530,6 +533,7 @@ impl Config {
             c.fps = 60;
         }
         c.hevc = flag(flags.next(), c.hevc);
+        c.cursor = flag(flags.next(), c.cursor);
         c.language = crate::i18n::LANGUAGES[crate::i18n::index(it.next().unwrap_or("en"))]
             .code
             .into();
@@ -690,9 +694,10 @@ mod tests {
         let c = Config::default();
         let old = c.encode().replace(" true 30 false\n", "\n");
         assert_eq!(Config::parse(&old), Some(c.clone()));
-        assert!(c.history && !c.hevc && c.fps == 30);
+        assert!(c.history && !c.hevc && c.cursor && c.fps == 30);
         let custom = Config {
             history: false,
+            cursor: false,
             fps: 60,
             hevc: true,
             ..c

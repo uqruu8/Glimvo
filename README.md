@@ -26,9 +26,9 @@
 
 Glimvo is a small, offline screen capture and recording app for Windows 10 and 11 x64. It lives in the system tray so you can grab a screenshot, mark it up and paste it without opening a separate editor. The app is written entirely in Rust and uses native Windows APIs. No account, uploads or telemetry.
 
-## Download Glimvo 1.2.0
+## Download Glimvo 1.3.0
 
-**[Install Glimvo for Windows x64](https://github.com/uqruu8/Glimvo/releases/download/v1.2.0/Glimvo-1.2.0-setup-x64.exe)** (recommended) · **[Portable EXE](https://github.com/uqruu8/Glimvo/releases/download/v1.2.0/Glimvo-1.2.0-portable-x64.exe)** · [SHA-256](https://github.com/uqruu8/Glimvo/releases/download/v1.2.0/SHA256SUMS.txt)
+**[Install Glimvo for Windows x64](https://github.com/uqruu8/Glimvo/releases/download/v1.3.0/Glimvo-1.3.0-setup-x64.exe)** (recommended) · **[Portable EXE](https://github.com/uqruu8/Glimvo/releases/download/v1.3.0/Glimvo-1.3.0-portable-x64.exe)** · [SHA-256](https://github.com/uqruu8/Glimvo/releases/download/v1.3.0/SHA256SUMS.txt)
 
 The installer adds a Start menu shortcut for your account. Desktop and startup shortcuts are optional. The portable version runs from one file in a writable folder. Settings are saved beside the EXE in `glimvo.ini`. Glimvo keeps the previous settings in `glimvo.ini.bak` for recovery.
 
@@ -55,6 +55,8 @@ Copied images can appear in Windows clipboard history (`Win+V`) by default. Glim
 Press `Esc` or right-click to cancel a selection. A `!` means another app owns that shortcut. Change it in **Settings → Shortcuts** or use the tray menu.
 
 ## Recording
+
+To hide the pointer in MP4 and GIF recordings, turn off **Show the pointer in recordings** under **Settings → Capture**. Glimvo requests a stop when the display resolution changes or Windows prepares to sleep.
 
 Click a window to follow it or drag to record a fixed region. Press `Space` to reuse your last region. Stop with the same shortcut or click the tray icon. Both formats are silent.
 

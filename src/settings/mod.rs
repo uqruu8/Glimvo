@@ -21,9 +21,9 @@ const EDGE: i32 = END - 24;
 const CARD_TOP: i32 = 80;
 const CARD_H: i32 = 340;
 const ROW: i32 = CARD_H / 5;
-const SWITCH_ROW: i32 = CARD_H / 6;
+const SWITCH_ROW: i32 = CARD_H / 7;
 const OPTION_W: i32 = 104;
-const CODEC_Y: i32 = CARD_TOP + 4 * SWITCH_ROW + (SWITCH_ROW - 32) / 2;
+const CODEC_Y: i32 = CARD_TOP + 5 * SWITCH_ROW + (SWITCH_ROW - 32) / 2;
 const FPS_Y: i32 = CODEC_Y + SWITCH_ROW;
 const NAV_W: i32 = 194;
 const INPUT_Y: [i32; 2] = [220, 328];
@@ -66,7 +66,7 @@ impl Page {
         match id {
             60..=65 | APPLY | CANCEL => true,
             11 | 12 | 31..=33 | 40..=43 | 80..=83 => self == Self::General,
-            20..=23 | 28..=29 => self == Self::Capture,
+            20..=23 | 25 | 28..=29 => self == Self::Capture,
             24 => self == Self::Privacy,
             26..=27 => self == Self::Capture && record::hevc_available(),
             50..=56 => self == Self::Shortcuts,
@@ -129,6 +129,7 @@ impl Settings {
             (21, tr!(CopyImage), c.copy),
             (22, tr!(Save), c.save),
             (23, tr!(ShowPreview), c.toast),
+            (25, tr!(RecordCursor), c.cursor),
         ]
         .into_iter()
         .enumerate()
@@ -450,6 +451,7 @@ impl Settings {
             save: checked(22),
             toast: checked(23),
             history: checked(24),
+            cursor: checked(25),
             hevc: checked(27),
             fps: if checked(29) { 60 } else { 30 },
         }

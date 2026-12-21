@@ -211,13 +211,23 @@ fn live_desktop_surface() {
         GetGuiResources(GetCurrentProcess(), GR_GDIOBJECTS)
     };
     let initial = handles();
-    for _ in 0..16 {
+    let mut times = [std::time::Duration::ZERO; 5];
+    for sample in &mut times {
+        let start = std::time::Instant::now();
+        for _ in 0..500 {
+            small.pointer(desk);
+        }
+        *sample = start.elapsed();
+    }
+    times.sort_unstable();
+    println!("500 cursor draws, median {:?}", times[2]);
+    for _ in 0..64 {
         let mut frame = screen::Surface::new(80, 45).unwrap();
         frame.grab(desk).unwrap();
         frame.pointer(desk);
     }
     let count = handles();
-    println!("GDI objects before and after 16 capture cycles: {initial} / {count}");
+    println!("GDI objects before and after 64 capture cycles: {initial} / {count}");
     assert_eq!(initial, count);
 }
 
@@ -483,7 +493,7 @@ fn native_controls_and_dib() {
                 for (id, padding) in settings::Page::ALL
                     .into_iter()
                     .map(|page| (page.tab(), 60))
-                    .chain((20..=24).map(|id| (id, 90)))
+                    .chain((20..=25).map(|id| (id, 90)))
                     .chain([(ui::APPLY, 0), (ui::CANCEL, 0)])
                 {
                     let label = p.text(id as i32);
@@ -784,6 +794,24 @@ fn open_captures_during_scroll_keeps_the_session() {
 }
 
 #[test]
+fn display_changes_and_suspend_request_a_clean_recording_stop() {
+    let (send, _) = mpsc::channel();
+    let mut app = App::new(null_mut(), Config::default(), send);
+    let (stop, receiver) = mpsc::channel();
+    app.recording = Some(Recording {
+        stop,
+        started: std::time::Instant::now(),
+        format: "MP4",
+    });
+    for msg in [WM_DISPLAYCHANGE, WM_POWERBROADCAST] {
+        unsafe { app.event(null_mut(), msg, 0).unwrap() };
+        assert_eq!(receiver.try_recv(), Ok(()));
+        assert!(app.recording.is_some());
+        assert!(!app.ready_for_update());
+    }
+}
+
+#[test]
 fn installer_shutdown_waits_for_work() {
     let (send, _) = mpsc::channel();
     let mut app = App::new(null_mut(), Config::default(), send);
@@ -874,6 +902,8 @@ unsafe fn verify_interactions() {
     );
     assert!(app.settings.as_ref().unwrap().draft().history);
     app.preference_event(WM_COMMAND, 24).unwrap();
+    assert!(app.settings.as_ref().unwrap().draft().cursor);
+    app.preference_event(WM_COMMAND, 25).unwrap();
     app.preference_event(WM_COMMAND, 29).unwrap();
     let draft = app.settings.as_ref().unwrap().read().unwrap();
     assert!(draft.copy && !draft.history);
@@ -883,6 +913,7 @@ unsafe fn verify_interactions() {
     assert!(!manual.copy && manual.history);
     app.preference_event(WM_COMMAND, 21).unwrap();
     assert_eq!(draft.fps, 60);
+    assert!(!draft.cursor);
     app.preference_event(WM_COMMAND, 23).unwrap();
     assert!(!app.settings.as_ref().unwrap().read().unwrap().toast);
     let mut toast = toast::Toast::new(toast::Preview {

@@ -101,6 +101,12 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, w: usize, l: isize) -> isiz
             PostMessageW(hwnd, RESTORE_TRAY, 0, 0);
             0
         }
+        WM_DISPLAYCHANGE | WM_POWERBROADCAST
+            if msg == WM_DISPLAYCHANGE || w == PBT_APMSUSPEND as usize =>
+        {
+            PostMessageW(hwnd, EVENT, msg as _, 0);
+            (msg == WM_POWERBROADCAST) as isize
+        }
         WM_DRAWITEM
             if l != 0
                 && theme::button(
@@ -667,6 +673,11 @@ impl App {
                             NIM_MODIFY,
                             Tray::Recording(rec.started.elapsed().as_secs()),
                         );
+                    }
+                }
+                WM_DISPLAYCHANGE | WM_POWERBROADCAST => {
+                    if let Some(rec) = &self.recording {
+                        let _ = rec.stop.send(());
                     }
                 }
                 WM_HOTKEY => self.run(l as _)?,

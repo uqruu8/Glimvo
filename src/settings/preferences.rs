@@ -170,7 +170,7 @@ impl App {
             }
             (WM_COMMAND, ui::OPEN, 0) => folder::open(&p.draft().dir)?,
             (WM_COMMAND, 40..=42, 0) => p.insert(ui::CHIPS[id - 40]),
-            (WM_COMMAND, 20..=24, 0) => {
+            (WM_COMMAND, 20..=25, 0) => {
                 let checked = theme::selected(p.item(id));
                 theme::mark(p.item(id), !checked);
             }

@@ -134,6 +134,7 @@ pub fn run(
         windows_sys::Win32::Graphics::Dwm::DwmFlush();
     }
     let mut capture = screen::WindowCapture::default();
+    let cursor = c.cursor;
     stream(c, (w, h), gif, stop, |surface| {
         let source = match window {
             Some(w) => capture.grab(w, surface)?,
@@ -143,7 +144,9 @@ pub fn run(
             }
             None => return Err(tr!(OutsideSelection).into()),
         };
-        surface.pointer(source);
+        if cursor {
+            surface.pointer(source);
+        }
         Ok(())
     })
 }
@@ -211,6 +214,8 @@ fn stream(
         let pacer = Pacer::new();
         let start = Instant::now();
         let mut index = 0;
+        #[cfg(test)]
+        let mut skipped = 0;
         let result = loop {
             if let Err(e) = video.write(surface.bytes(), index) {
                 break Err(tr!(RecordError, e));
@@ -226,9 +231,20 @@ fn stream(
                 break Err(e);
             }
             let elapsed = start.elapsed().as_nanos() as u64;
-            index = (index + 1).max((elapsed * u64::from(c.fps) + 500_000_000) / 1_000_000_000);
+            let target = (elapsed * u64::from(c.fps) + 500_000_000) / 1_000_000_000;
+            #[cfg(test)]
+            {
+                skipped += target.saturating_sub(index + 1);
+            }
+            index = (index + 1).max(target);
         };
         video.finish().map_err(|e| tr!(RecordError, e))?;
+        #[cfg(test)]
+        println!(
+            "{} fps, {} scheduled frames, {skipped} skipped",
+            c.fps,
+            index + 1
+        );
         return result;
     }
     let mut animation = c
@@ -540,6 +556,11 @@ mod tests {
             d.frames
         );
 
+        let duration = if std::env::var_os("GLIMVO_LONG_RECORDING_TEST").is_some() {
+            30
+        } else {
+            2
+        };
         for fps in [30u32, 60] {
             let name = format!("timed_{fps}");
             let cfg = Config {
@@ -556,7 +577,7 @@ mod tests {
                 frames_written += 1;
                 if frames_written == 2 {
                     started_at = Some(Instant::now());
-                } else if started_at.is_some_and(|t| t.elapsed() >= Duration::from_secs(2)) {
+                } else if started_at.is_some_and(|t| t.elapsed() >= Duration::from_secs(duration)) {
                     let _ = tx.send(());
                 }
                 let x = ((frames_written as usize * 17) % 600) * 4;
@@ -576,7 +597,9 @@ mod tests {
             let p = dir.join(format!("{name}.mp4"));
             let bytes = std::fs::metadata(&p).unwrap().len();
             let d = mp4::verify_mp4(&p).unwrap();
-            assert!((d.width, d.height) == (640, 360) && d.frames >= fps as usize);
+            assert_eq!((d.width, d.height), (640, 360));
+            assert!(d.frames >= fps as usize);
+            assert!(d.last_ts >= (duration as i64 - 1) * 10_000_000);
             println!(
                 "timed {fps}fps: rec={:.2}s grabbed={frames_written} decoded={} last_ts={:.3}s size={bytes} B ({}x{})",
                 wall.as_secs_f64(),

@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+## 1.3.0 - 2026-12-22
+
+- Show or hide the pointer in MP4 and GIF recordings under **Settings → Capture**. It stays visible by default.
+- Glimvo requests a clean stop when the display resolution changes or Windows prepares to sleep.
+
 ## 1.2.0 - 2026-12-21
 
 - Zoom in on long captures with Ctrl and the mouse wheel. Hold Space and drag to pan. Ctrl+0 fits the image to the window.

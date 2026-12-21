@@ -526,7 +526,7 @@ impl Canvas<'_> {
                 );
             }
             Page::Capture => {
-                for i in 1..6 {
+                for i in 1..7 {
                     self.line(CARD_TOP + i * SWITCH_ROW);
                 }
                 self.label(tr!(Codec), [INSET, CODEC_Y, 230, 32]);
@@ -698,7 +698,7 @@ impl Canvas<'_> {
                     );
                 }
             }
-            20..=24 => {
+            20..=25 => {
                 let fill = if down {
                     blend(bg, c.accent, 13)
                 } else if hover {

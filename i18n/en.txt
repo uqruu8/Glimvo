@@ -141,6 +141,7 @@ Rose=Soft rose
 Crimson=Deep crimson
 CopyImage=Copy to clipboard automatically
 ShowPreview=Show preview
+RecordCursor=Show the pointer in recordings
 ResetKeys=Reset shortcuts
 RestoreLook=Reset appearance
 Version=Version

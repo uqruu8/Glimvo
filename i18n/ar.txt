@@ -141,6 +141,7 @@ Rose=وردي هادئ
 Crimson=أحمر قرمزي داكن
 CopyImage=نسخ تلقائي إلى الحافظة
 ShowPreview=إظهار المعاينة
+RecordCursor=إظهار مؤشر الفأرة في التسجيلات
 ResetKeys=استعادة الاختصارات
 RestoreLook=استعادة المظهر
 Version=الإصدار
