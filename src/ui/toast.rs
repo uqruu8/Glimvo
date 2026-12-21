@@ -11,6 +11,7 @@ pub struct Toast {
     pub preview: Preview,
     font: HFONT,
     hover: bool,
+    timer: usize,
     selected: Option<usize>,
     w: i32,
     h: i32,
@@ -19,7 +20,7 @@ pub struct Toast {
 impl Drop for Toast {
     fn drop(&mut self) {
         unsafe {
-            KillTimer(self.hwnd, 1);
+            KillTimer(self.hwnd, self.timer);
             DestroyWindow(self.hwnd);
             DeleteObject(self.font);
         }
@@ -65,6 +66,7 @@ impl Toast {
             h: r.bottom,
             bar: 36 * dpi / 96,
             hover: false,
+            timer: 1,
             selected: None,
         };
         if t.font.is_null() {
@@ -102,7 +104,7 @@ impl Toast {
             };
             if TrackMouseEvent(&mut track) != 0 {
                 self.hover = true;
-                KillTimer(self.hwnd, 1);
+                KillTimer(self.hwnd, self.timer);
             }
         }
         let action = self.action(l);
@@ -115,7 +117,13 @@ impl Toast {
         self.hover = false;
         self.selected = None;
         self.paint();
-        SetTimer(self.hwnd, 1, 1800, None) != 0
+        // A timer message posted before hover can still be in the event queue.
+        KillTimer(self.hwnd, self.timer);
+        self.timer = self.timer.wrapping_add(1).max(1);
+        SetTimer(self.hwnd, self.timer, 3000, None) != 0
+    }
+    pub fn expires(&self, id: usize) -> bool {
+        id == self.timer && !self.paused()
     }
     pub fn paused(&self) -> bool {
         self.hover

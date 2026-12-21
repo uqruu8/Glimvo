@@ -693,7 +693,7 @@ impl App {
                         self.toast = None
                     }
                 }
-                WM_TIMER if !t.paused() => self.toast = None,
+                WM_TIMER if t.expires(l as usize) => self.toast = None,
                 WM_RBUTTONUP | WM_CLOSE => self.toast = None,
                 WM_LBUTTONUP => {
                     let Some(action) = t.action(l) else {

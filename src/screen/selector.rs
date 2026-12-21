@@ -11,6 +11,7 @@ pub struct View {
     pub windows: Vec<screen::Target>,
     pub hovered: Option<usize>,
     pub hud: RECT,
+    badge: Option<screen::Surface>,
     pub font: HFONT,
 }
 impl Drop for View {
@@ -67,6 +68,7 @@ impl View {
             hovered,
             font,
             hud: RECT::default(),
+            badge: None,
         })
     }
     pub fn point(&self, l: isize) -> Pt {
@@ -81,7 +83,7 @@ impl View {
             return;
         }
         BitBlt(dc, 0, 0, self.r.w, self.r.h, self.shot.dc, 0, 0, SRCCOPY);
-        self.outline(dc);
+        self.outline(dc, None);
         ReleaseDC(self.hwnd, dc);
     }
     pub fn window_mode(&self, end: Pt) -> bool {
@@ -104,34 +106,13 @@ impl View {
         if dc.is_null() {
             return;
         }
-        if let Some(r) = self.bounds() {
-            for (x, y, w, h) in [
-                (r.x, r.y, 2, r.h),
-                ((r.x + r.w - 2).max(0), r.y, 2, r.h),
-                (r.x, r.y, r.w, 2),
-                (r.x, (r.y + r.h - 2).max(0), r.w, 2),
-            ] {
-                BitBlt(dc, x, y, w, h, self.shot.dc, x, y, SRCCOPY);
-            }
-        }
-        let b = self.hud;
-        BitBlt(
-            dc,
-            b.left,
-            b.top,
-            b.right - b.left,
-            b.bottom - b.top,
-            self.shot.dc,
-            b.left,
-            b.top,
-            SRCCOPY,
-        );
+        let previous = self.bounds();
         if self.start.is_some_and(|p| !is_click(p, end)) {
             self.dragged = true;
         }
         self.end = end;
         self.hovered = screen::hit(&self.windows, end);
-        self.outline(dc);
+        self.outline(dc, previous);
         ReleaseDC(self.hwnd, dc);
     }
     pub unsafe fn nudge(&self, vk: isize) {
@@ -152,25 +133,11 @@ impl View {
             self.r.y + (self.end.1 + dy).clamp(0, self.r.h - 1),
         );
     }
-    unsafe fn outline(&mut self, dc: HDC) {
+    unsafe fn outline(&mut self, dc: HDC, previous: Option<Area>) {
         let (x, y) = self.end;
         let i = ((y.min(self.r.h - 1) * self.r.w + x.min(self.r.w - 1)) * 4) as usize;
         let rgb = &self.shot.bytes()[i..i + 3];
         let label = if let Some(r) = self.bounds() {
-            let mut rect = RECT {
-                left: r.x,
-                top: r.y,
-                right: r.x + r.w,
-                bottom: r.y + r.h,
-            };
-            SetDCBrushColor(dc, theme::ACCENT);
-            if r.w > 0 && r.h > 0 {
-                FrameRect(dc, &rect, GetStockObject(DC_BRUSH));
-            }
-            if r.w > 3 && r.h > 3 {
-                InflateRect(&mut rect, -1, -1);
-                FrameRect(dc, &rect, GetStockObject(DC_BRUSH));
-            }
             if let Some(idx) = self.hovered.filter(|_| self.window_mode(self.end)) {
                 let name = &self.windows[idx].title;
                 let name = if name.is_empty() { tr!(Window) } else { name };
@@ -213,6 +180,11 @@ impl View {
             (_, _, Some(_)) => tr!(ReuseHint),
             _ => "",
         };
+        let (label, hint) = if self.start.is_some() && !self.window_mode(self.end) {
+            label.split_once("   ·   ").unwrap_or((&label, hint))
+        } else {
+            (label.as_str(), hint)
+        };
         let old = SelectObject(dc, self.font);
         let measure = |label: &str| {
             let text = wide(label);
@@ -220,7 +192,7 @@ impl View {
             GetTextExtentPoint32W(dc, text.as_ptr(), text.len() as i32 - 1, &mut size);
             (text, size)
         };
-        let (text, size) = measure(&label);
+        let (text, size) = measure(label);
         let sub = (!hint.is_empty()).then(|| measure(hint));
         let width = sub.as_ref().map_or(size.cx, |(_, s)| size.cx.max(s.cx));
         let second = sub.as_ref().map_or(0, |(_, s)| s.cy + 4);
@@ -237,20 +209,91 @@ impl View {
             },
             MONITOR_DEFAULTTONEAREST,
         );
-        GetMonitorInfoW(m, &mut monitor);
+        if GetMonitorInfoW(m, &mut monitor) == 0 {
+            monitor.rcMonitor.left = self.r.x;
+            monitor.rcMonitor.top = self.r.y;
+            monitor.rcMonitor.right = self.r.x + self.r.w;
+            monitor.rcMonitor.bottom = self.r.y + self.r.h;
+        }
         let r = monitor.rcMonitor;
+        let w = w.min((r.right - r.left).max(1));
+        let h = h.min((r.bottom - r.top).max(1));
         let left = place(x, w, r.left - self.r.x, r.right - self.r.x);
         let top = place(y, h, r.top - self.r.y, r.bottom - self.r.y);
+        // Keep the overlapping part visible until the replacement is ready.
+        let saved = SaveDC(dc);
+        if saved != 0 {
+            ExcludeClipRect(dc, left, top, left + w, top + h);
+        }
+        if let Some(r) = previous {
+            for (x, y, w, h) in [
+                (r.x, r.y, 2, r.h),
+                ((r.x + r.w - 2).max(0), r.y, 2, r.h),
+                (r.x, r.y, r.w, 2),
+                (r.x, (r.y + r.h - 2).max(0), r.w, 2),
+            ] {
+                BitBlt(dc, x, y, w, h, self.shot.dc, x, y, SRCCOPY);
+            }
+        }
+        let b = self.hud;
+        BitBlt(
+            dc,
+            b.left,
+            b.top,
+            b.right - b.left,
+            b.bottom - b.top,
+            self.shot.dc,
+            b.left,
+            b.top,
+            SRCCOPY,
+        );
+        if let Some(r) = self.bounds() {
+            let mut rect = RECT {
+                left: r.x,
+                top: r.y,
+                right: r.x + r.w,
+                bottom: r.y + r.h,
+            };
+            SetDCBrushColor(dc, theme::ACCENT);
+            if r.w > 0 && r.h > 0 {
+                FrameRect(dc, &rect, GetStockObject(DC_BRUSH));
+            }
+            if r.w > 3 && r.h > 3 {
+                InflateRect(&mut rect, -1, -1);
+                FrameRect(dc, &rect, GetStockObject(DC_BRUSH));
+            }
+        }
+        if saved != 0 {
+            RestoreDC(dc, saved);
+        }
         self.hud = RECT {
             left,
             top,
             right: left + w,
             bottom: top + h,
         };
+        SelectObject(dc, old);
+        let target = dc;
+        let capacity = self.badge.as_ref().map_or((0, 0), screen::Surface::size);
+        if capacity.0 < w || capacity.1 < h {
+            self.badge = screen::Surface::new(w.max(capacity.0), h.max(capacity.1)).ok();
+        }
+        let dc = self.badge.as_ref().map_or(target, |surface| surface.dc);
+        let old = SelectObject(dc, self.font);
+        let mut card = self.hud;
+        if dc != target {
+            OffsetRect(&mut card, -left, -top);
+        }
         SetDCBrushColor(dc, theme::BASE);
-        FillRect(dc, &self.hud, GetStockObject(DC_BRUSH));
+        FillRect(dc, &card, GetStockObject(DC_BRUSH));
         SetDCBrushColor(dc, theme::ACCENT);
-        FrameRect(dc, &self.hud, GetStockObject(DC_BRUSH));
+        let mut stripe = card;
+        if i18n::rtl() {
+            stripe.left = stripe.right - 3;
+        } else {
+            stripe.right = stripe.left + 3;
+        }
+        FillRect(dc, &stripe, GetStockObject(DC_BRUSH));
         SetBkMode(dc, TRANSPARENT as _);
         let flags = DT_CENTER
             | DT_SINGLELINE
@@ -258,7 +301,7 @@ impl View {
             | DT_END_ELLIPSIS
             | DT_NOPREFIX
             | if i18n::rtl() { DT_RTLREADING } else { 0 };
-        let mut rect = self.hud;
+        let mut rect = card;
         InflateRect(&mut rect, -8, -7);
         rect.bottom -= second;
         SetTextColor(dc, theme::INK);
@@ -270,6 +313,9 @@ impl View {
             DrawTextW(dc, line.as_ptr(), -1, &mut rect, flags);
         }
         SelectObject(dc, old);
+        if dc != target {
+            BitBlt(target, left, top, w, h, dc, 0, 0, SRCCOPY);
+        }
     }
 }
 fn is_click(a: Pt, b: Pt) -> bool {
@@ -290,6 +336,14 @@ mod tests {
     fn badge_on_negative_monitor() {
         assert_eq!(place(-2, 150, -1280, 0), -166);
         assert_eq!(place(-1279, 50, -1280, 0), -1261)
+    }
+    #[test]
+    fn fast_crossings_keep_badge_on_monitor() {
+        for x in [-1920, -1, 1919, 0, -40, 1800, -1900] {
+            let left = if x < 0 { -1920 } else { 0 };
+            let pos = place(x, 360, left, left + 1920);
+            assert!(pos >= left && pos + 360 <= left + 1920);
+        }
     }
     #[test]
     fn recording_gesture() {
