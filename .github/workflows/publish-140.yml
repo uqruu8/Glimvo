@@ -1,0 +1,95 @@
+name: Publish Glimvo 1.4.0
+on:
+  push:
+    branches: [publish/glimvo-1.4.0]
+permissions:
+  contents: read
+concurrency: publish-glimvo-140
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    env:
+      CARGO_BUILD_JOBS: 2
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: 9dc6448ca6ca37b390321b75732c8792e6b5524f
+          persist-credentials: false
+      - name: Record source revision
+        run: git rev-parse HEAD
+      - run: rustup toolchain install stable --profile minimal --component rustfmt,clippy
+      - name: Format
+        run: cargo +stable fmt --all -- --check
+      - name: Clippy
+        run: cargo +stable clippy --locked --all-targets -- -D warnings
+      - name: Tests
+        env:
+          GLIMVO_CLIPBOARD_TEST: ${{ runner.environment }}
+        run: cargo +stable test --locked -- --show-output
+      - name: Release
+        env:
+          RUSTFLAGS: -C target-feature=+crt-static
+        run: cargo +stable build --release --locked
+      - name: Check Windows version
+        shell: pwsh
+        run: |
+          $package = (cargo +stable metadata --locked --no-deps --format-version 1 | ConvertFrom-Json).packages[0]
+          $exe = Get-Item target/release/glimvo.exe
+          $info = $exe.VersionInfo
+          "Glimvo $($package.version) portable x64 | $($exe.Length) bytes | $($exe.Length / 1KB) KiB" >> $env:GITHUB_STEP_SUMMARY
+          if ($exe.Length -gt 600KB) {
+            Write-Output "::warning::Portable EXE exceeds 600 KiB. Review the size change."
+          }
+          if ($info.ProductVersion -ne $package.version -or $info.FileVersion -ne $package.version) {
+            throw 'Version mismatch'
+          }
+          $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
+          $dumpbin = & $vswhere -latest -products '*' -find 'VC\Tools\MSVC\**\bin\Hostx64\x64\dumpbin.exe' | Select-Object -First 1
+          $imports = & $dumpbin /nologo /dependents target/release/glimvo.exe
+          if ($LASTEXITCODE -or $imports -match '(?i)(vcruntime|msvcp|concrt)\d+.*\.dll') {
+            throw 'Could not verify standalone runtime linkage'
+          }
+      - name: Build and check Windows packages
+        if: github.event_name != 'pull_request'
+        shell: pwsh
+        env:
+          RUNNER_ENVIRONMENT: ${{ runner.environment }}
+        run: ./installer/package.ps1
+      - name: Prepare release files
+        shell: pwsh
+        run: |
+          if ((git rev-parse HEAD) -ne '9dc6448ca6ca37b390321b75732c8792e6b5524f') { throw 'Wrong revision' }
+          Set-Location dist/release
+          $files = Get-Item Glimvo-1.4.0-portable-x64.exe,Glimvo-1.4.0-setup-x64.exe
+          $files | ForEach-Object { (Get-FileHash $_.FullName).Hash.ToLowerInvariant() + '  ' + $_.Name } | Set-Content SHA256SUMS.txt -Encoding ascii
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: release-140
+          path: dist/release/
+          retention-days: 7
+  publish:
+    needs: windows
+    runs-on: windows-latest
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - name: Publish verified Windows packages
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: uqruu8/Glimvo
+        run: |
+          $ErrorActionPreference = 'Stop'
+          gh run download ${{ github.run_id }} -n release-140
+          if ($LASTEXITCODE) { throw 'Download failed' }
+          $files = @('Glimvo-1.4.0-portable-x64.exe','Glimvo-1.4.0-setup-x64.exe','SHA256SUMS.txt')
+          foreach ($name in $files[0..1]) {
+            if ((Get-Content SHA256SUMS.txt) -notcontains ((Get-FileHash $name).Hash + '  ' + $name)) { throw 'Checksum mismatch' }
+          }
+          $tip = gh api repos/uqruu8/Glimvo/commits/main --jq .sha
+          if ($tip -ne '9dc6448ca6ca37b390321b75732c8792e6b5524f') { throw 'Main changed' }
+          gh release create v1.4.0 @files --target 9dc6448ca6ca37b390321b75732c8792e6b5524f --title 'Glimvo 1.4.0' --notes 'New app and installer icons, a distinct recording indicator and warmer dark colors. Windows 10 and 11 x64. Installer and portable builds are unsigned. Verify downloads with SHA256SUMS.txt.' --latest
+          if ($LASTEXITCODE) { throw 'Publication failed' }
+          gh release view v1.4.0 --json url,assets,isDraft
