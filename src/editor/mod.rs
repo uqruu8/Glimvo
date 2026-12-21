@@ -65,6 +65,57 @@ fn pixelate(s: &mut Shot, r: Area) {
         }
     }
 }
+enum Change {
+    Image(Arc<Shot>),
+    Rows(usize, Vec<u8>),
+}
+
+impl Change {
+    fn between(old: Arc<Shot>, new: &Shot) -> Self {
+        if old.w == new.w && old.h == new.h {
+            let stride = old.w as usize * 4;
+            let rows = old
+                .data
+                .chunks_exact(stride)
+                .zip(new.data.chunks_exact(stride));
+            let mut changed = rows.enumerate().filter(|(_, (a, b))| a != b);
+            if let Some((first, _)) = changed.next() {
+                let last = changed.next_back().map_or(first, |(y, _)| y);
+                let start = first * stride;
+                let end = (last + 1) * stride;
+                let mut bytes = Vec::new();
+                if end - start < old.data.len() / 2 && bytes.try_reserve_exact(end - start).is_ok()
+                {
+                    bytes.extend_from_slice(&old.data[start..end]);
+                    return Self::Rows(start, bytes);
+                }
+            }
+        }
+        Self::Image(old)
+    }
+
+    fn bytes(&self) -> usize {
+        match self {
+            Self::Image(shot) => shot.data.len(),
+            Self::Rows(_, bytes) => bytes.len(),
+        }
+    }
+
+    fn swap(&mut self, current: &mut Arc<Shot>) -> Result<(), String> {
+        match self {
+            Self::Image(shot) => std::mem::swap(current, shot),
+            Self::Rows(start, bytes) => {
+                if Arc::get_mut(current).is_none() {
+                    *current = Arc::new(current.duplicate()?);
+                }
+                let image = Arc::get_mut(current).ok_or(tr!(Canvas))?;
+                image.data[*start..*start + bytes.len()].swap_with_slice(bytes);
+            }
+        }
+        Ok(())
+    }
+}
+
 pub struct Editor {
     buffer: buffer::Buffer,
     renderer: draw::Renderer,
@@ -72,10 +123,13 @@ pub struct Editor {
     pub p: Panel,
     pub shot: Arc<Shot>,
     pub kind: &'static str,
-    undo: std::collections::VecDeque<Arc<Shot>>,
-    redo: Vec<Arc<Shot>>,
+    undo: std::collections::VecDeque<Change>,
+    redo: Vec<Change>,
     preview: Option<screen::Surface>,
     tool: usize,
+    zoom: i32,
+    offset: Pt,
+    pan: Option<Pt>,
     start: Option<Pt>,
     end: Pt,
 }
@@ -152,6 +206,9 @@ impl Editor {
             redo: vec![],
             preview: None,
             tool: ARROW,
+            zoom: 0,
+            offset: (0, 0),
+            pan: None,
             start: None,
             end: (0, 0),
         };
@@ -248,6 +305,32 @@ impl Editor {
         assert!(self.undo.is_empty() && self.redo.is_empty());
         self.event(WM_COMMAND, UNDO as _).unwrap();
         assert_ne!(self.shot.data, old);
+        self.shot = Arc::new(Shot {
+            redacted: false,
+            w: 320,
+            h: 4000,
+            data: vec![33; 320 * 4000 * 4],
+        });
+        let fit = self.fit();
+        let middle = (fit.x + fit.w / 2, fit.y + fit.h / 2);
+        self.zoom_at(1, middle);
+        let zoomed = self.fit();
+        assert!(zoomed.h > fit.h);
+        let down = MSG {
+            hwnd: self.p.hwnd,
+            message: WM_KEYDOWN,
+            wParam: 40,
+            ..Default::default()
+        };
+        assert!(self.navigate(&down).unwrap());
+        assert_eq!(self.fit().y, zoomed.y - self.p.scale / 2);
+        self.start = Some(middle);
+        self.end = (middle.0 + 5, middle.1 + 5);
+        self.paint().unwrap();
+        assert!(self.preview.as_ref().unwrap().size().1 < zoomed.h);
+        self.cancel_drag();
+        self.zoom_at(0, middle);
+        assert_eq!(self.fit(), fit);
     }
     unsafe fn fit(&self) -> Area {
         let mut r = RECT::default();
@@ -256,15 +339,117 @@ impl Editor {
         let ratio = ((r.right - 20).max(1) as f64 / self.shot.w as f64)
             .min((r.bottom - top - 16).max(1) as f64 / self.shot.h as f64)
             .min(1.);
+        let ratio = (ratio * f64::from(1 << self.zoom)).min(4.);
         let w = (self.shot.w as f64 * ratio).round().max(1.) as i32;
         let h = (self.shot.h as f64 * ratio).round().max(1.) as i32;
+        let axis = |space: i32, len: i32, offset: i32| {
+            let gap = space - len;
+            if gap >= 0 {
+                gap / 2
+            } else {
+                (gap / 2 + offset).clamp(gap, 0)
+            }
+        };
         Area {
-            x: (r.right - w) / 2,
-            y: top + (r.bottom - top - h) / 2,
+            x: axis(r.right, w, self.offset.0),
+            y: top + axis(r.bottom - top, h, self.offset.1),
             w,
             h,
         }
     }
+    unsafe fn shift(&mut self, dx: i32, dy: i32) {
+        let old = self.fit();
+        self.offset = (0, 0);
+        let centered = self.fit();
+        self.offset = (old.x + dx - centered.x, old.y + dy - centered.y);
+    }
+
+    unsafe fn zoom_at(&mut self, step: i32, point: Pt) {
+        let old = self.fit();
+        let level = if step == 0 {
+            0
+        } else {
+            (self.zoom + step).clamp(0, 12)
+        };
+        if level == self.zoom {
+            return;
+        }
+        let last = self.zoom;
+        self.zoom = level;
+        let next = self.fit();
+        if step > 0 && (old.w, old.h) == (next.w, next.h) {
+            self.zoom = last;
+            return;
+        }
+        self.offset = (0, 0);
+        if self.zoom != 0 {
+            let f = self.fit();
+            let anchor = |p: i32, start: i32, len: i32, size: i32| {
+                p - (i64::from((p - start).clamp(0, len)) * i64::from(size) / i64::from(len)) as i32
+            };
+            self.offset = (
+                anchor(point.0, old.x, old.w, f.w) - f.x,
+                anchor(point.1, old.y, old.h, f.h) - f.y,
+            );
+        }
+    }
+
+    pub unsafe fn navigate(&mut self, m: &MSG) -> Result<bool, String> {
+        if !matches!(m.message, WM_KEYDOWN | WM_MOUSEWHEEL)
+            || self.drawing()
+            || (m.hwnd != self.p.hwnd && IsChild(self.p.hwnd, m.hwnd) == 0)
+        {
+            return Ok(false);
+        }
+        if m.message == WM_MOUSEWHEEL {
+            let step = (m.wParam >> 16) as i16;
+            if step == 0 {
+                return Ok(false);
+            }
+            if m.wParam & 8 != 0 {
+                let mut point = m.pt;
+                ScreenToClient(self.p.hwnd, &mut point);
+                self.zoom_at(i32::from(step.signum()), (point.x, point.y));
+            } else if self.zoom > 0 {
+                self.shift(0, i32::from(step) * self.p.scale / 192);
+            } else {
+                return Ok(false);
+            }
+        } else if self.zoom > 0
+            && m.hwnd != self.p.item(LABEL as _)
+            && (37..=40).contains(&m.wParam)
+        {
+            let step = self.p.scale / 2;
+            let (x, y) = match m.wParam {
+                37 => (step, 0),
+                38 => (0, step),
+                39 => (-step, 0),
+                _ => (0, -step),
+            };
+            self.shift(x, y);
+        } else if GetKeyState(VK_CONTROL as _) < 0 {
+            let step = match m.wParam {
+                107 | 187 => 1,
+                109 | 189 => -1,
+                48 | 96 => 0,
+                _ => return Ok(false),
+            };
+            let mut rect = RECT::default();
+            GetClientRect(self.p.hwnd, &mut rect);
+            self.zoom_at(
+                step,
+                (
+                    rect.right / 2,
+                    (rect.bottom + ui::TOP * self.p.scale / 96) / 2,
+                ),
+            );
+        } else {
+            return Ok(false);
+        }
+        self.paint()?;
+        Ok(true)
+    }
+
     unsafe fn paint(&mut self) -> Result<(), String> {
         let mut rect = RECT::default();
         GetClientRect(self.p.hwnd, &mut rect);
@@ -285,6 +470,16 @@ impl Editor {
         rect.top = top;
         SetDCBrushColor(dc, theme::SURFACE);
         FillRect(dc, &rect, GetStockObject(DC_BRUSH));
+        let saved = SaveDC(dc);
+        if saved == 0 {
+            return Err(last());
+        }
+        IntersectClipRect(dc, 0, top, rect.right, rect.bottom);
+        let result = self.canvas(dc, rect);
+        RestoreDC(dc, saved);
+        result
+    }
+    unsafe fn canvas(&mut self, dc: HDC, rect: RECT) -> Result<(), String> {
         let f = self.fit();
         let s = &self.shot;
         let render = |dst: HDC, x, y| {
@@ -306,15 +501,17 @@ impl Editor {
                 SRCCOPY,
             )
         };
+        let (x, y) = (f.x.max(0), f.y.max(rect.top));
+        let (w, h) = (f.w.min(rect.right), f.h.min(rect.bottom - rect.top));
         if self.start.is_none() {
             self.preview = None;
-        } else if self.preview.as_ref().is_none_or(|p| p.size() != (f.w, f.h)) {
-            self.preview = screen::Surface::new(f.w, f.h)
+        } else if self.preview.as_ref().is_none_or(|p| p.size() != (w, h)) {
+            self.preview = screen::Surface::new(w, h)
                 .ok()
-                .filter(|p| render(p.dc, 0, 0) > 0);
+                .filter(|p| render(p.dc, f.x - x, f.y - y) > 0);
         }
         if let Some(buf) = &self.preview {
-            if BitBlt(dc, f.x, f.y, f.w, f.h, buf.dc, 0, 0, SRCCOPY) == 0 {
+            if BitBlt(dc, x, y, w, h, buf.dc, 0, 0, SRCCOPY) == 0 {
                 return Err(tr!(Canvas).into());
             }
         } else if render(dc, f.x, f.y) <= 0 {
@@ -326,7 +523,7 @@ impl Editor {
                 return Err(last());
             }
             IntersectClipRect(dc, f.x, f.y, f.x + f.w, f.y + f.h);
-            let result = self.draw(dc, a, self.end, 3);
+            let result = self.draw(dc, a, self.end, (3 * f.w / self.shot.w).max(3));
             RestoreDC(dc, saved);
             result?;
         }
@@ -411,22 +608,27 @@ impl Editor {
                 })?
             }
         };
+        if self.tool == CROP {
+            self.zoom = 0;
+            self.offset = (0, 0);
+        }
         next.redacted |= self.shot.redacted;
         let next = Arc::new(next);
         self.redo.clear();
-        self.undo.push_back(std::mem::replace(&mut self.shot, next));
+        let old = std::mem::replace(&mut self.shot, next);
+        self.undo.push_back(Change::between(old, &self.shot));
         while self.undo.len() > 10
-            || self.undo.iter().map(|s| s.data.len()).sum::<usize>() > 128 * 1024 * 1024
+            || self.undo.iter().map(Change::bytes).sum::<usize>() > 128 * 1024 * 1024
         {
             self.undo.pop_front();
         }
         Ok(())
     }
     pub fn drawing(&self) -> bool {
-        self.start.is_some()
+        self.start.is_some() || self.pan.is_some()
     }
     pub unsafe fn cancel_drag(&mut self) -> bool {
-        if self.start.take().is_none() {
+        if self.start.take().is_none() && self.pan.take().is_none() {
             return false;
         }
         if GetCapture() == self.p.hwnd {
@@ -474,13 +676,15 @@ impl Editor {
                     }
                 }
                 REDO => {
-                    if let Some(next) = self.redo.pop() {
-                        self.undo.push_back(std::mem::replace(&mut self.shot, next));
+                    if let Some(next) = self.redo.last_mut() {
+                        next.swap(&mut self.shot)?;
+                        self.undo.push_back(self.redo.pop().unwrap());
                     }
                 }
                 UNDO => {
-                    if let Some(prev) = self.undo.pop_back() {
-                        self.redo.push(std::mem::replace(&mut self.shot, prev));
+                    if let Some(prev) = self.undo.back_mut() {
+                        prev.swap(&mut self.shot)?;
+                        self.redo.push(self.undo.pop_back().unwrap());
                     }
                 }
                 _ => return Ok(()),
@@ -488,6 +692,15 @@ impl Editor {
             WM_CAPTURECHANGED | WM_RBUTTONUP => {
                 self.cancel_drag();
                 return Ok(());
+            }
+            WM_LBUTTONDOWN if pt.1 < ui::TOP * self.p.scale / 96 => return Ok(()),
+            WM_LBUTTONDOWN if self.zoom > 0 && GetKeyState(VK_SPACE as _) < 0 => {
+                self.pan = Some(pt);
+                SetCapture(self.p.hwnd);
+            }
+            WM_MOUSEMOVE if self.pan.is_some() => {
+                let last = self.pan.replace(pt).unwrap();
+                self.shift(pt.0 - last.0, pt.1 - last.1);
             }
             WM_LBUTTONDOWN if pt == bounded => {
                 SetFocus(self.p.hwnd);
@@ -505,6 +718,7 @@ impl Editor {
                 self.extend_stroke(bounded);
             }
             WM_LBUTTONUP => {
+                self.pan = None;
                 ReleaseCapture();
                 if let Some(a) = self.start.take() {
                     self.extend_stroke(bounded);
@@ -523,6 +737,28 @@ impl Editor {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn undo_keeps_changed_rows_and_preserves_pins() {
+        let old = Arc::new(Shot {
+            redacted: true,
+            w: 200,
+            h: 2000,
+            data: vec![0; 1_600_000],
+        });
+        let mut edited = old.duplicate().unwrap();
+        edited.data[8000..9600].fill(1);
+        let mut change = Change::between(old.clone(), &edited);
+        assert_eq!(change.bytes(), 1600);
+        let mut current = Arc::new(edited);
+        let pin = current.clone();
+        change.swap(&mut current).unwrap();
+        assert_eq!(current.data, old.data);
+        assert!(current.redacted);
+        assert_eq!(pin.data[8000], 1);
+        change.swap(&mut current).unwrap();
+        assert_eq!(current.data, pin.data);
+    }
+
     #[test]
     fn redaction_is_opaque_and_clipped() {
         let mut s = Shot {

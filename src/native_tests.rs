@@ -637,7 +637,7 @@ fn native_controls_and_dib() {
         let shot = &app.editor.as_ref().unwrap().shot;
         assert_eq!((shot.w, shot.h), (48, 24));
         assert_eq!(shot.data, [4, 18, 95, 0].repeat(48 * 24));
-        for key in [13, 32] {
+        for (key, action, size) in [(13, 3, (48, 24)), (32, 8, (20, 16)), (13, 8, (31, 25))] {
             app.editor = None;
             let r = Area::between((-100, -10), (0, 90));
             let hwnd = window("Keys", WS_POPUP, WS_EX_TOOLWINDOW, r).unwrap();
@@ -679,13 +679,19 @@ fn native_controls_and_dib() {
                 view.paint();
                 view.start = Some((10, 10));
             }
-            view.action = if key == 13 { 3 } else { 8 };
+            view.action = action;
             view.start = None;
             app.view = Some(view);
+            if action == 8 && key == 13 {
+                app.event(hwnd, WM_KEYDOWN, 13).unwrap();
+                let view = app.view.as_mut().unwrap();
+                assert_eq!(view.start, Some((11, 12)));
+                view.drag((42, 37));
+            }
             app.event(hwnd, WM_KEYDOWN, key).unwrap();
             assert!(app.view.is_none());
             let s = &app.editor.as_ref().unwrap().shot;
-            assert_eq!((s.w, s.h), if key == 13 { (48, 24) } else { (20, 16) });
+            assert_eq!((s.w, s.h), size);
             assert!(
                 s.data
                     .as_chunks::<4>()

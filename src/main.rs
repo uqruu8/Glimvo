@@ -754,7 +754,11 @@ impl App {
                 WM_PAINT => v.paint(),
                 WM_KEYDOWN if (37..=40).contains(&l) => v.nudge(l),
                 WM_KEYDOWN if l == 13 && v.start.is_none() => {
-                    if let Some(i) = v.hovered {
+                    if !v.window_mode(v.end) {
+                        v.start = Some(v.end);
+                        v.dragged = false;
+                        v.paint();
+                    } else if let Some(i) = v.hovered {
                         self.choose_window(i)?
                     }
                 }
@@ -805,10 +809,18 @@ impl App {
                     v.paint()
                 }
                 WM_MOUSEMOVE => v.drag(v.point(l)),
-                WM_LBUTTONUP => {
-                    ReleaseCapture();
+                WM_LBUTTONUP | WM_KEYDOWN
+                    if msg == WM_LBUTTONUP || (l == 13 && !v.window_mode(v.end)) =>
+                {
+                    let end = if msg == WM_KEYDOWN { v.end } else { v.point(l) };
+                    if msg == WM_KEYDOWN && v.start == Some(end) {
+                        return Ok(());
+                    }
+                    if GetCapture() == h {
+                        ReleaseCapture();
+                    }
                     if let Some(a) = v.start.take() {
-                        let r = Area::between(a, v.point(l));
+                        let r = Area::between(a, end);
                         if r.w > 0 && r.h > 0 {
                             let action = v.action;
                             let area = Area {
@@ -986,6 +998,19 @@ unsafe fn start() -> Result<(), String> {
                             .map(|e| e.p.hwnd)
                             .filter(|p| IsChild(*p, m.hwnd) != 0)
                     });
+                if !app.exporting
+                    && !app.quit
+                    && let Some(ed) = &mut app.editor
+                {
+                    match ed.navigate(&m) {
+                        Ok(true) => continue,
+                        Err(e) => {
+                            alert(&e);
+                            continue;
+                        }
+                        Ok(false) => {}
+                    }
+                }
                 if m.message == WM_KEYDOWN
                     && GetKeyState(VK_CONTROL as _) < 0
                     && let Some(ed) = &app.editor
