@@ -342,16 +342,29 @@ unsafe fn preview(panel: &ui::Panel, tag: &str) {
     ShowWindow(panel.hwnd, SW_HIDE);
     std::fs::create_dir_all("tmp").unwrap();
     let file = std::fs::File::create_new(format!("tmp/{tag}-{}.png", std::process::id())).unwrap();
-    surface
+    let shot = surface
         .region(Area {
             x: origin.x - window.left,
             y: origin.y - window.top,
             w: client.right,
             h: client.bottom,
         })
-        .unwrap()
-        .png(file)
         .unwrap();
+    shot.png(file).unwrap();
+    if matches!(tag, "ui-ar-Light" | "ui-en-Light") {
+        let code = i18n::current().code;
+        let mut ed = editor::Editor::new(shot, "preview").unwrap();
+        ed.annotate_sample();
+        preview(&ed.p, &format!("workspace-{code}"));
+        ed.check_controls();
+        preview(&ed.p, &format!("pixel-{code}"));
+        for (w, h, kind) in [(600, 640, "narrow"), (820, 420, "short")] {
+            SetWindowPos(ed.p.hwnd, HWND_BOTTOM, -16000, -16000, w, h, SWP_NOACTIVATE);
+            ed.event(WM_SIZE, 0).unwrap();
+            ed.check_controls();
+            preview(&ed.p, &format!("workspace-{code}-{kind}"));
+        }
+    }
 }
 unsafe fn preview_pages(p: &settings::Settings, code: &str) {
     use settings::Page;
@@ -566,7 +579,16 @@ fn native_controls_and_dib() {
             2240
         );
         let mut ed = editor::Editor::new(shot, "test").unwrap();
+        if std::env::var_os("GLIMVO_PREVIEWS").is_some() {
+            preview(&ed.p, "editor-ar");
+            i18n::select("en");
+            ed.translate(false).unwrap();
+            preview(&ed.p, "editor-en");
+            i18n::select("ar");
+            ed.translate(false).unwrap();
+        }
         ed.check_frames();
+        ed.check_steps();
         ed.exercise();
         preview(&ed.p, "editor");
         let pin = pin::Pin::show(&ed.shot).unwrap();

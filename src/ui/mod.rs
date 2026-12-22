@@ -6,7 +6,6 @@ pub(super) mod toast;
 use super::*;
 pub const APPLY: usize = 101;
 pub const CANCEL: usize = 102;
-pub const TOP: i32 = 88;
 pub const FIRST: usize = 50;
 pub const RESET: usize = 55;
 pub const BROWSE: usize = 32;

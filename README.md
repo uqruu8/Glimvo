@@ -67,6 +67,11 @@ MP4 uses Windows Media Foundation and records up to 1920×1080 for 30 minutes. G
 ## Capture and edit
 
 - Turn on **Edit first** to review an image before copying or saving. Draw arrows, boxes, ellipses and pen strokes, add text, highlight or crop. **Redact** overwrites pixels and clears undo history.
+- Hold `Ctrl` and drag to move your latest annotation, or use `Ctrl` and the arrow keys to nudge it one pixel. Press `Esc` during the drag to cancel. Cropping, pixelation and redaction end this option.
+- Choose **Steps** and click to number each step. Drag before releasing to adjust the position. Undo also rolls back the counter.
+- Click the value or scroll over it to change pixel block size, text size, step size or highlight opacity. At 100%, pixel blocks are 14 × 14 pixels. Use **Redact** for sensitive details.
+- Undo with `Ctrl+Z`. Redo with `Ctrl+Y` or `Ctrl+Shift+Z`. Changing a tool setting keeps your redo history. Inside the text field, editing shortcuts apply to the text.
+- Choose **Color** and **Width** for arrows, boxes, ellipses and freehand strokes. These choices apply to new strokes until you close the editor.
 - In the editor, zoom with `Ctrl` + mouse wheel or `Ctrl` + `+` / `-`. Pan with the arrow keys, scroll vertically with the wheel, hold `Space` and drag to pan, or press `Ctrl+0` to fit.
 - For keyboard selection, press `Enter` at each corner. The arrow keys move one pixel, or ten with `Shift`.
 - Pin a capture above other windows. For a long page, choose **Scrolling capture**, scroll part of a page and press the region shortcut to append each view. Click the tray icon to finish.

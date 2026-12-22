@@ -1,12 +1,32 @@
 use super::*;
+use i18n::Key;
 use ui::Panel;
 mod buffer;
 mod draw;
+mod layout;
+mod movement;
+pub(crate) use draw::tool_icon;
 const ARROW: usize = 201;
 const BOX: usize = 202;
 const ELLIPSE: usize = 213;
 const PEN: usize = 214;
+const COLOR: usize = 216;
+const WEIGHT: usize = 217;
+const STEP: usize = 218;
+const MOVE_HINT: usize = 219;
 
+const INKS: &[(u32, Key)] = &[
+    (theme::rgb(theme::ACCENT), Key::InkViolet),
+    (0xe03146, Key::InkRed),
+    (0x2372df, Key::InkBlue),
+    (0x13885b, Key::InkGreen),
+    (0, Key::InkBlack),
+    (0xffffff, Key::InkWhite),
+];
+const WEIGHTS: &[(u32, Key)] = &[(1, Key::Fine), (3, Key::Regular), (6, Key::Bold)];
+
+const SCALE: &[i32] = &[50, 75, 100, 125, 150, 200, 250, 300];
+const OPACITY: &[i32] = &[15, 30, 45, 60, 75, 90];
 const PIXEL: usize = 203;
 const CROP: usize = 204;
 const TEXT: usize = 205;
@@ -33,7 +53,7 @@ fn redact(s: &mut Shot, r: Area) {
 }
 const LABEL: i32 = 207;
 
-fn pixelate(s: &mut Shot, r: Area) {
+fn pixelate(s: &mut Shot, r: Area, block: i32) {
     let Some(r) = r.clip(Area {
         x: 0,
         y: 0,
@@ -42,10 +62,10 @@ fn pixelate(s: &mut Shot, r: Area) {
     }) else {
         return;
     };
-    for y in (r.y..r.y + r.h).step_by(14) {
-        for x in (r.x..r.x + r.w).step_by(14) {
-            let w = 14.min(r.x + r.w - x);
-            let h = 14.min(r.y + r.h - y);
+    for y in (r.y..r.y + r.h).step_by(block as usize) {
+        for x in (r.x..r.x + r.w).step_by(block as usize) {
+            let w = block.min(r.x + r.w - x);
+            let h = block.min(r.y + r.h - y);
             let mut sum = [0u32; 3];
             for row in y..y + h {
                 let off = ((row * s.w + x) * 4) as usize;
@@ -71,7 +91,7 @@ enum Change {
 }
 
 impl Change {
-    fn between(old: Arc<Shot>, new: &Shot) -> Self {
+    fn between(old: &Arc<Shot>, new: &Shot) -> Option<Self> {
         if old.w == new.w && old.h == new.h {
             let stride = old.w as usize * 4;
             let rows = old
@@ -79,19 +99,17 @@ impl Change {
                 .chunks_exact(stride)
                 .zip(new.data.chunks_exact(stride));
             let mut changed = rows.enumerate().filter(|(_, (a, b))| a != b);
-            if let Some((first, _)) = changed.next() {
-                let last = changed.next_back().map_or(first, |(y, _)| y);
-                let start = first * stride;
-                let end = (last + 1) * stride;
-                let mut bytes = Vec::new();
-                if end - start < old.data.len() / 2 && bytes.try_reserve_exact(end - start).is_ok()
-                {
-                    bytes.extend_from_slice(&old.data[start..end]);
-                    return Self::Rows(start, bytes);
-                }
+            let (first, _) = changed.next()?;
+            let last = changed.next_back().map_or(first, |(y, _)| y);
+            let start = first * stride;
+            let end = (last + 1) * stride;
+            let mut bytes = Vec::new();
+            if end - start < old.data.len() / 2 && bytes.try_reserve_exact(end - start).is_ok() {
+                bytes.extend_from_slice(&old.data[start..end]);
+                return Some(Self::Rows(start, bytes));
             }
         }
-        Self::Image(old)
+        Some(Self::Image(Arc::clone(old)))
     }
 
     fn bytes(&self) -> usize {
@@ -123,57 +141,53 @@ pub struct Editor {
     pub p: Panel,
     pub shot: Arc<Shot>,
     pub kind: &'static str,
-    undo: std::collections::VecDeque<Change>,
-    redo: Vec<Change>,
+    undo: std::collections::VecDeque<(Change, u32)>,
+    redo: Vec<(Change, u32)>,
+    step: u32,
     preview: Option<screen::Surface>,
     tool: usize,
+    ink: usize,
+    weight: usize,
+    sizes: [usize; 4],
+    wheel: i32,
     zoom: i32,
     offset: Pt,
     pan: Option<Pt>,
+    last: Option<movement::Mark>,
+    moving: bool,
     start: Option<Pt>,
     end: Pt,
 }
 impl Editor {
     unsafe fn panel() -> Result<Panel, String> {
-        let p = Panel::new(tr!(Editor), 904, 616, true)?;
-        let mut x = 10;
-        for (id, title, width) in [
-            (ARROW, tr!(Arrow), 74),
-            (BOX, tr!(Box), 66),
-            (ELLIPSE, tr!(Ellipse), 80),
-            (PEN, tr!(Pen), 61),
-            (TEXT, tr!(Text), 68),
-            (HIGHLIGHT, tr!(Highlight), 94),
-            (PIXEL, tr!(Pixelate), 84),
-            (REDACT, tr!(Redact), 86),
-            (CROP, tr!(Crop), 71),
+        let p = Panel::new(tr!(Editor), 1024, 640, true)?;
+        for (id, title) in [
+            (ARROW, tr!(Arrow)),
+            (BOX, tr!(Box)),
+            (ELLIPSE, tr!(Ellipse)),
+            (PEN, tr!(Pen)),
+            (TEXT, tr!(Text)),
+            (STEP, tr!(Step)),
+            (HIGHLIGHT, tr!(Highlight)),
+            (CROP, tr!(Crop)),
+            (PIXEL, tr!(Pixelate)),
+            (REDACT, tr!(Redact)),
+            (COLOR, ""),
+            (WEIGHT, ""),
+            (UNDO, tr!(Undo)),
+            (REDO, tr!(Redo)),
+            (209, tr!(Pin)),
+            (ui::CANCEL, tr!(Discard)),
+            (ui::APPLY, tr!(Done)),
         ] {
-            p.button(title, id, [x, 8, width, 32])?;
-            x += width
-                + if matches!(id, HIGHLIGHT | REDACT) {
-                    11
-                } else {
-                    3
-                };
+            p.button(title, id, [0; 4])?;
         }
-        for (id, title, x, width) in [
-            (UNDO, tr!(Undo), 316, 72),
-            (REDO, tr!(Redo), 393, 72),
-            (209, tr!(Pin), 476, 66),
-            (ui::CANCEL, tr!(Discard), 553, 89),
-            (ui::APPLY, tr!(Done), 647, 87),
-        ] {
-            p.button(title, id, [x, 47, width, 32])?;
-        }
-        p.control("STATIC", tr!(TextLabel), 215, 0, [12, 53, 76, 24])?;
-        p.control(
-            "EDIT",
-            "",
-            LABEL as _,
-            ES_AUTOHSCROLL as _,
-            [90, 49, 214, 28],
-        )?;
-        p.control("STATIC", tr!(ArrowStart), 208, 0, [12, 53, 292, 25])?;
+        p.control("STATIC", tr!(TextLabel), 215, 0, [0; 4])?;
+        p.control("EDIT", "", LABEL as _, ES_AUTOHSCROLL as _, [0; 4])?;
+        p.control("STATIC", "", 208, 0, [0; 4])?;
+        p.control("STATIC", tr!(MoveHint), MOVE_HINT, 0, [0; 4])?;
+        layout::arrange(&p, ARROW);
+        ShowWindow(p.item(208), SW_HIDE);
         ShowWindow(p.item(215), SW_HIDE);
         ShowWindow(p.item(LABEL as _), SW_HIDE);
         theme::select(p.hwnd, ARROW, true);
@@ -182,6 +196,7 @@ impl Editor {
     pub unsafe fn translate(&mut self, show: bool) -> Result<(), String> {
         let p = Self::panel()?;
         p.follow(&self.p);
+        layout::arrange(&p, ARROW);
         p.set(LABEL as _, &self.p.text(LABEL));
         theme::select(p.hwnd, ARROW, false);
         self.buffer = buffer::Buffer::new(p.hwnd)?;
@@ -190,6 +205,8 @@ impl Editor {
         if show {
             self.p.show();
         }
+        self.style_labels();
+        self.history_buttons();
         self.event(WM_COMMAND, self.tool as _)
     }
     pub unsafe fn new(shot: Shot, kind: &'static str) -> Result<Self, String> {
@@ -209,17 +226,81 @@ impl Editor {
             kind,
             undo: Default::default(),
             redo: vec![],
+            step: 1,
             preview: None,
             tool: ARROW,
+            ink: 0,
+            weight: 1,
+            sizes: [2; 4],
+            wheel: 0,
             zoom: 0,
             offset: (0, 0),
             pan: None,
+            last: None,
+            moving: false,
             start: None,
             end: (0, 0),
         };
+        editor.style_labels();
+        editor.history_buttons();
         editor.paint()?;
         editor.p.show();
         Ok(editor)
+    }
+    #[cfg(test)]
+    pub unsafe fn annotate_sample(&mut self) {
+        let f = self.fit();
+        let pt = |x: i32, y: i32| {
+            let x = if i18n::rtl() { x } else { 792 - x };
+            (f.x + x * f.w / 792, f.y + y * f.h / 504)
+        };
+        self.event(WM_COMMAND, STEP as _).unwrap();
+        for (x, y) in [(386, 124), (386, 215)] {
+            self.commit(pt(x, y), pt(x, y)).unwrap();
+        }
+        self.event(WM_COMMAND, ARROW as _).unwrap();
+        self.ink = 2;
+        self.style_labels();
+        self.commit(pt(325, 337), pt(250, 238)).unwrap();
+        self.paint().unwrap();
+    }
+    #[cfg(test)]
+    pub unsafe fn check_controls(&mut self) {
+        for tool in layout::TOOLS {
+            self.event(WM_COMMAND, tool as _).unwrap();
+            let mut rects = Vec::new();
+            for id in layout::TOOLS.into_iter().chain([
+                COLOR,
+                WEIGHT,
+                LABEL as usize,
+                215,
+                208,
+                209,
+                UNDO,
+                REDO,
+                ui::APPLY,
+                ui::CANCEL,
+            ]) {
+                let h = self.p.item(id);
+                if GetWindowLongW(h, GWL_STYLE) as u32 & WS_VISIBLE == 0 {
+                    continue;
+                }
+                let mut rect = RECT::default();
+                assert_ne!(GetWindowRect(h, &mut rect), 0);
+                assert!(rect.right > rect.left && rect.bottom > rect.top);
+                for (key, other) in &rects {
+                    assert_eq!(
+                        IntersectRect(&mut RECT::default(), &rect, other),
+                        0,
+                        "tool {tool}: {id} overlaps {key}"
+                    );
+                }
+                rects.push((id, rect));
+            }
+        }
+        self.event(WM_COMMAND, PIXEL as _).unwrap();
+        self.sizes[0] = 4;
+        self.style_labels();
     }
     #[cfg(test)]
     pub unsafe fn check_frames(&mut self) {
@@ -236,12 +317,26 @@ impl Editor {
         };
         let original = frame();
         assert_eq!((original.w, original.h), (100, 100));
-        for tool in [ARROW, BOX, ELLIPSE, HIGHLIGHT, PEN] {
+        for (tool, ink, weight) in [
+            (ARROW, 0, 1),
+            (BOX, 1, 2),
+            (ELLIPSE, 2, 0),
+            (HIGHLIGHT, 4, 2),
+            (PEN, 5, 2),
+            (STEP, 0, 1),
+        ] {
+            self.ink = ink;
+            self.weight = weight;
+            self.style_labels();
             self.event(WM_COMMAND, tool as _).unwrap();
             self.event(WM_LBUTTONDOWN, packed(9, 11)).unwrap();
             self.event(WM_MOUSEMOVE, packed(41, 53)).unwrap();
             self.event(WM_MOUSEMOVE, packed(83, 67)).unwrap();
             let preview = frame();
+            if tool == HIGHLIGHT {
+                assert_eq!(self.line_width(), 3);
+                assert_eq!(IsWindowVisible(self.p.item(COLOR)), 0);
+            }
             self.event(WM_LBUTTONUP, packed(83, 67)).unwrap();
             let committed = frame();
             let colors = |s: &Shot| {
@@ -253,6 +348,10 @@ impl Editor {
                     .collect::<Vec<_>>()
             };
             let pixels = colors(&committed);
+            if tool == BOX {
+                assert_eq!(pixels[11 * 100 + 40], [0xe0, 0x31, 0x46]);
+                assert_eq!(pixels[13 * 100 + 40], [0xe0, 0x31, 0x46]);
+            }
             assert!(
                 colors(&preview) == pixels,
                 "preview and commit differ for {tool}"
@@ -269,9 +368,61 @@ impl Editor {
                 decoded == pixels.as_flattened(),
                 "export differs for {tool}"
             );
+            let pinned = Arc::clone(&self.shot);
+            assert!(self.begin_move());
+            self.start = Some((f.x + 25, f.y + 25));
+            self.end = (f.x + 20, f.y + 30);
+            self.paint().unwrap();
+            let moved = colors(&frame());
+            assert_ne!(moved, pixels);
+            assert!(self.cancel_drag());
+            assert_eq!(colors(&frame()), pixels);
+            assert!(self.begin_move());
+            self.finish_move((-5, 5)).unwrap();
+            self.stroke.clear();
+            self.paint().unwrap();
+            assert_eq!(colors(&frame()), moved);
+            assert_eq!(colors(&pinned), pixels);
             self.event(WM_COMMAND, UNDO as _).unwrap();
             assert_eq!(colors(&frame()), colors(&original));
+            assert!(!self.begin_move());
         }
+        self.ink = 0;
+        self.weight = 1;
+        self.style_labels();
+    }
+    #[cfg(test)]
+    pub unsafe fn check_steps(&mut self) {
+        let f = self.fit();
+        let point = |x: i32, y: i32| (((f.y + y) << 16) | (f.x + x)) as isize;
+        let before = self.shot.data.clone();
+        self.event(WM_COMMAND, STEP as _).unwrap();
+        self.event(WM_LBUTTONDOWN, point(50, 50)).unwrap();
+        assert!(self.cancel_drag());
+        assert_eq!(self.step, 1);
+        for (x, y) in [(0, 0), (50, 50), (99, 99)] {
+            self.event(WM_LBUTTONDOWN, point(x, y)).unwrap();
+            self.event(WM_LBUTTONUP, point(x, y)).unwrap();
+        }
+        assert_eq!(self.step, 4);
+        let marked = self.shot.data.clone();
+        assert_ne!(before, marked);
+        self.event(WM_COMMAND, UNDO as _).unwrap();
+        assert_eq!(self.step, 3);
+        self.event(WM_COMMAND, REDO as _).unwrap();
+        assert_eq!(self.step, 4);
+        assert_eq!(self.shot.data, marked);
+        if std::env::var_os("GLIMVO_PREVIEWS").is_some() {
+            let path = format!("tmp/steps-{}.png", std::process::id());
+            self.shot
+                .png(std::fs::File::create_new(path).unwrap())
+                .unwrap();
+        }
+        for _ in 0..3 {
+            self.event(WM_COMMAND, UNDO as _).unwrap();
+        }
+        assert_eq!(self.step, 1);
+        assert_eq!(self.shot.data, before);
     }
     #[cfg(test)]
     pub unsafe fn exercise(&mut self) {
@@ -286,23 +437,59 @@ impl Editor {
         assert!(self.preview.is_none());
         assert_eq!(old, self.shot.data);
         SetWindowTextW(GetDlgItem(self.p.hwnd, LABEL), windows_sys::w!("أهلاً"));
-        for tool in [ARROW, BOX, ELLIPSE, PEN, CROP, TEXT, HIGHLIGHT] {
+        for tool in [ARROW, BOX, ELLIPSE, PEN, CROP, TEXT, HIGHLIGHT, STEP] {
             self.event(WM_COMMAND, tool as _).unwrap();
             self.commit((f.x + 5, f.y + 5), (f.x + 60, f.y + 60))
                 .unwrap();
-            assert_ne!(self.shot.data, old);
+            let applied = self.shot.data.clone();
+            assert_ne!(applied, old);
+            assert_ne!(IsWindowEnabled(self.p.item(UNDO)), 0);
+            assert_eq!(IsWindowEnabled(self.p.item(REDO)), 0);
             self.event(WM_COMMAND, UNDO as _).unwrap();
             assert_eq!(self.shot.data, old);
+            for other in layout::TOOLS {
+                self.event(WM_COMMAND, other as _).unwrap();
+                if let Some((slot, levels, _)) = self.adjustment() {
+                    self.sizes[slot] = (self.sizes[slot] + 1) % levels.len();
+                    self.style_labels();
+                }
+                assert_eq!(IsWindowEnabled(self.p.item(UNDO)), 0);
+                assert_ne!(IsWindowEnabled(self.p.item(REDO)), 0);
+            }
             self.event(WM_COMMAND, REDO as _).unwrap();
-            assert_ne!(self.shot.data, old);
+            assert_eq!(self.shot.data, applied);
             self.event(WM_COMMAND, UNDO as _).unwrap();
         }
+        self.sizes = [2; 4];
+        self.event(WM_COMMAND, PIXEL as _).unwrap();
+        self.shot = Arc::new(self.shot.duplicate().unwrap());
+        Arc::get_mut(&mut self.shot).unwrap().data[0] = 200;
+        let clean = self.shot.data.clone();
+        self.commit((f.x, f.y), (f.x + 40, f.y + 40)).unwrap();
+        let mosaic = self.shot.data.clone();
+        assert_ne!(mosaic, clean);
+        self.event(WM_COMMAND, UNDO as _).unwrap();
+        assert_eq!(self.shot.data, clean);
+        self.commit((f.x + 10, f.y + 10), (f.x + 30, f.y + 30))
+            .unwrap();
+        assert!(self.undo.is_empty());
+        assert_eq!(self.redo.len(), 1);
+        self.sizes[0] = SCALE.len() - 1;
+        self.event(WM_COMMAND, REDO as _).unwrap();
+        assert_eq!(self.shot.data, mosaic);
+        self.event(WM_COMMAND, UNDO as _).unwrap();
+        self.sizes = [2; 4];
         let buffer = self.shot.data.as_ptr();
         self.event(WM_COMMAND, REDACT as _).unwrap();
         self.commit((f.x + 5, f.y + 5), (f.x + 60, f.y + 60))
             .unwrap();
         assert_eq!(buffer, self.shot.data.as_ptr());
+        assert!(!self.begin_move());
         assert!(self.undo.is_empty() && self.redo.is_empty());
+        for id in [UNDO, REDO] {
+            assert_eq!(IsWindowEnabled(self.p.item(id)), 0);
+            self.event(WM_COMMAND, id as _).unwrap();
+        }
         let pin = Arc::clone(&self.shot);
         self.commit((f.x + 61, f.y + 61), (f.x + 70, f.y + 70))
             .unwrap();
@@ -340,9 +527,9 @@ impl Editor {
     unsafe fn fit(&self) -> Area {
         let mut r = RECT::default();
         GetClientRect(self.p.hwnd, &mut r);
-        let top = ui::TOP * self.p.scale / 96;
-        let ratio = ((r.right - 20).max(1) as f64 / self.shot.w as f64)
-            .min((r.bottom - top - 16).max(1) as f64 / self.shot.h as f64)
+        let r = layout::canvas(r, self.p.scale);
+        let ratio = ((r.right - r.left - 20).max(1) as f64 / self.shot.w as f64)
+            .min((r.bottom - r.top - 16).max(1) as f64 / self.shot.h as f64)
             .min(1.);
         let ratio = (ratio * f64::from(1 << self.zoom)).min(4.);
         let w = (self.shot.w as f64 * ratio).round().max(1.) as i32;
@@ -356,8 +543,8 @@ impl Editor {
             }
         };
         Area {
-            x: axis(r.right, w, self.offset.0),
-            y: top + axis(r.bottom - top, h, self.offset.1),
+            x: r.left + axis(r.right - r.left, w, self.offset.0),
+            y: r.top + axis(r.bottom - r.top, h, self.offset.1),
             w,
             h,
         }
@@ -411,15 +598,46 @@ impl Editor {
             if step == 0 {
                 return Ok(false);
             }
+            if m.wParam & 8 == 0 && WindowFromPoint(m.pt) == self.p.item(WEIGHT) {
+                self.wheel += i32::from(step);
+                let ticks = self.wheel / 120;
+                self.wheel %= 120;
+                if ticks != 0 {
+                    let (value, len) = if let Some((slot, levels, _)) = self.adjustment() {
+                        (&mut self.sizes[slot], levels.len())
+                    } else {
+                        (&mut self.weight, WEIGHTS.len())
+                    };
+                    *value = value.saturating_add_signed(ticks as isize).min(len - 1);
+                    self.style_labels();
+                }
+                return Ok(true);
+            }
             if m.wParam & 8 != 0 {
                 let mut point = m.pt;
                 ScreenToClient(self.p.hwnd, &mut point);
+                if !layout::contains(&self.p, (point.x, point.y)) {
+                    return Ok(false);
+                }
                 self.zoom_at(i32::from(step.signum()), (point.x, point.y));
             } else if self.zoom > 0 {
                 self.shift(0, i32::from(step) * self.p.scale / 192);
             } else {
                 return Ok(false);
             }
+        } else if m.hwnd != self.p.item(LABEL as _)
+            && (37..=40).contains(&m.wParam)
+            && GetKeyState(VK_CONTROL as _) < 0
+            && self.begin_move()
+        {
+            let delta = match m.wParam {
+                37 => (-1, 0),
+                38 => (0, -1),
+                39 => (1, 0),
+                _ => (0, 1),
+            };
+            self.finish_move(delta)?;
+            self.stroke.clear();
         } else if self.zoom > 0
             && m.hwnd != self.p.item(LABEL as _)
             && (37..=40).contains(&m.wParam)
@@ -441,13 +659,8 @@ impl Editor {
             };
             let mut rect = RECT::default();
             GetClientRect(self.p.hwnd, &mut rect);
-            self.zoom_at(
-                step,
-                (
-                    rect.right / 2,
-                    (rect.bottom + ui::TOP * self.p.scale / 96) / 2,
-                ),
-            );
+            let r = layout::canvas(rect, self.p.scale);
+            self.zoom_at(step, ((r.left + r.right) / 2, (r.bottom + r.top) / 2));
         } else {
             return Ok(false);
         }
@@ -462,32 +675,44 @@ impl Editor {
             return Ok(());
         }
         let dc = self.buffer.begin(rect)?;
-        let top = ui::TOP * self.p.scale / 96;
+        let client = rect;
+        rect = layout::canvas(client, self.p.scale);
         SetDCBrushColor(dc, theme::BASE);
         FillRect(
             dc,
             &RECT {
-                bottom: top,
-                ..rect
+                bottom: rect.top,
+                ..client
             },
             GetStockObject(DC_BRUSH),
         );
-        rect.top = top;
+        if rect.left > 0 || rect.right < client.right {
+            let mut side = client;
+            side.top = rect.top;
+            if rect.left > 0 {
+                side.right = rect.left;
+            } else {
+                side.left = rect.right;
+            }
+            FillRect(dc, &side, GetStockObject(DC_BRUSH));
+        }
+        if rect.bottom <= rect.top {
+            return Ok(());
+        }
         SetDCBrushColor(dc, theme::SURFACE);
         FillRect(dc, &rect, GetStockObject(DC_BRUSH));
         let saved = SaveDC(dc);
         if saved == 0 {
             return Err(last());
         }
-        IntersectClipRect(dc, 0, top, rect.right, rect.bottom);
+        IntersectClipRect(dc, rect.left, rect.top, rect.right, rect.bottom);
         let result = self.canvas(dc, rect);
         RestoreDC(dc, saved);
         result
     }
     unsafe fn canvas(&mut self, dc: HDC, rect: RECT) -> Result<(), String> {
         let f = self.fit();
-        let s = &self.shot;
-        let render = |dst: HDC, x, y| {
+        let render = |s: &Shot, dst: HDC, x, y| {
             SetStretchBltMode(dst, HALFTONE);
             SetBrushOrgEx(dst, 0, 0, null_mut());
             StretchDIBits(
@@ -506,20 +731,33 @@ impl Editor {
                 SRCCOPY,
             )
         };
-        let (x, y) = (f.x.max(0), f.y.max(rect.top));
-        let (w, h) = (f.w.min(rect.right), f.h.min(rect.bottom - rect.top));
+        let (x, y) = (f.x.max(rect.left), f.y.max(rect.top));
+        let (w, h) = (
+            f.w.min(rect.right - rect.left),
+            f.h.min(rect.bottom - rect.top),
+        );
         if self.start.is_none() {
             self.preview = None;
         } else if self.preview.as_ref().is_none_or(|p| p.size() != (w, h)) {
-            self.preview = screen::Surface::new(w, h)
+            let surface = screen::Surface::new(w, h);
+            if self.moving {
+                self.swap_background()?;
+            }
+            self.preview = surface
                 .ok()
-                .filter(|p| render(p.dc, f.x - x, f.y - y) > 0);
+                .filter(|p| render(&self.shot, p.dc, f.x - x, f.y - y) > 0);
+            if self.moving {
+                self.swap_background()?;
+                if self.preview.is_none() {
+                    return Err(tr!(Canvas).into());
+                }
+            }
         }
         if let Some(buf) = &self.preview {
             if BitBlt(dc, x, y, w, h, buf.dc, 0, 0, SRCCOPY) == 0 {
                 return Err(tr!(Canvas).into());
             }
-        } else if render(dc, f.x, f.y) <= 0 {
+        } else if render(&self.shot, dc, f.x, f.y) <= 0 {
             return Err(tr!(Canvas).into());
         }
         if let Some(a) = self.start {
@@ -528,23 +766,116 @@ impl Editor {
                 return Err(last());
             }
             IntersectClipRect(dc, f.x, f.y, f.x + f.w, f.y + f.h);
-            let result = self.draw(dc, a, self.end, (3 * f.w / self.shot.w).max(3));
+            let width = self.line_width();
+            let result = if self.moving {
+                self.render_move(dc, f, self.delta(a, self.end, f))
+                    .map(drop)
+            } else {
+                self.draw(dc, a, self.end, (width * f.w / self.shot.w).max(width), f)
+            };
             RestoreDC(dc, saved);
             result?;
         }
         InvalidateRect(self.p.hwnd, null_mut(), 0);
         Ok(())
     }
-    unsafe fn draw(&self, dc: HDC, a: Pt, b: Pt, width: i32) -> Result<(), String> {
-        if self.tool == TEXT {
-            draw::text(dc, a, &self.p.text(LABEL), width)
+    fn line_width(&self) -> i32 {
+        match self.tool {
+            ARROW | BOX | ELLIPSE | PEN => WEIGHTS[self.weight].0 as i32,
+            TEXT => self.scaled_size(24),
+            STEP => self.scaled_size(33),
+            _ => 3,
+        }
+    }
+    unsafe fn style_labels(&self) {
+        self.p
+            .set(COLOR, &tr!(LineColor, i18n::text(INKS[self.ink].1)));
+        let title = if let Some((slot, values, key)) = self.adjustment() {
+            i18n::text(key).replacen("{}", &values[self.sizes[slot]].to_string(), 1)
+        } else {
+            tr!(LineWidth, i18n::text(WEIGHTS[self.weight].1))
+        };
+        self.p.set(WEIGHT, &title);
+    }
+    fn adjustment(&self) -> Option<(usize, &'static [i32], Key)> {
+        match self.tool {
+            PIXEL => Some((0, SCALE, Key::BlockSize)),
+            TEXT => Some((1, SCALE, Key::ToolSize)),
+            STEP => Some((2, SCALE, Key::ToolSize)),
+            HIGHLIGHT => Some((3, OPACITY, Key::Opacity)),
+            _ => None,
+        }
+    }
+    fn scaled_size(&self, base: i32) -> i32 {
+        let (slot, values, _) = self.adjustment().unwrap();
+        (base * values[self.sizes[slot]] + 50) / 100
+    }
+    fn ink_color(&self) -> u32 {
+        if self.tool == HIGHLIGHT {
+            ((self.scaled_size(255) as u32) << 24) | 0xffdb46
+        } else {
+            INKS[self.ink].0
+        }
+    }
+    unsafe fn choose_style(&self, id: usize, current: usize) -> Result<usize, String> {
+        let options = if id == COLOR { INKS } else { WEIGHTS };
+        let levels = if id == WEIGHT {
+            self.adjustment()
+        } else {
+            None
+        };
+        let mut r = RECT::default();
+        if GetWindowRect(self.p.item(id), &mut r) == 0 {
+            return Err(last());
+        }
+        let menu = CreatePopupMenu();
+        if menu.is_null() {
+            return Err(last());
+        }
+        let count = levels.map_or(options.len(), |(_, v, _)| v.len());
+        for i in 0..count {
+            let name = if let Some((_, v, _)) = levels {
+                wide(&tr!(Percent, v[i]))
+            } else {
+                wide(i18n::text(options[i].1))
+            };
+            let flags = if i == current { MF_CHECKED } else { MF_STRING };
+            if AppendMenuW(menu, flags, i + 1, name.as_ptr()) == 0 {
+                let error = last();
+                DestroyMenu(menu);
+                return Err(error);
+            }
+        }
+        let (x, flags) = if i18n::rtl() {
+            (r.right, TPM_LAYOUTRTL | TPM_RIGHTALIGN)
+        } else {
+            (r.left, 0)
+        };
+        let choice = TrackPopupMenu(
+            menu,
+            TPM_RETURNCMD | flags,
+            x,
+            r.bottom,
+            0,
+            self.p.hwnd,
+            null_mut(),
+        );
+        DestroyMenu(menu);
+        Ok((choice as usize).checked_sub(1).unwrap_or(current))
+    }
+    unsafe fn draw(&self, dc: HDC, a: Pt, b: Pt, width: i32, bounds: Area) -> Result<(), String> {
+        if self.tool == STEP {
+            draw::step(dc, b, self.step, width, bounds)
+        } else if self.tool == TEXT {
+            draw::text(dc, a, &self.p.text(LABEL), width, None)
         } else {
             self.renderer
-                .shape(dc, self.tool, a, b, &self.stroke, width)
+                .shape(dc, self.tool, a, b, &self.stroke, (self.ink_color(), width))
         }
     }
     fn extend_stroke(&mut self, p: Pt) {
-        if self.tool == PEN
+        if !self.moving
+            && self.tool == PEN
             && self.stroke.len() < 16384
             && self.stroke.last().is_none_or(|prev| (prev.X, prev.Y) != p)
         {
@@ -566,7 +897,7 @@ impl Editor {
         let bottom = fractional(a.1.max(b.1) - f.y, self.shot.h, f.h);
         let (a, b) = (coord(a), coord(b));
         let r = Area::between(a, b);
-        if !matches!(self.tool, TEXT | ARROW | PEN) && (r.w == 0 || r.h == 0) {
+        if !matches!(self.tool, TEXT | ARROW | PEN | STEP) && (r.w == 0 || r.h == 0) {
             return Ok(());
         }
         if self.tool == REDACT {
@@ -585,13 +916,16 @@ impl Editor {
             self.preview = None;
             self.undo.clear();
             self.redo.clear();
+            self.history_buttons();
+            self.last = None;
             return Ok(());
         }
+        let mut mark = None;
         let mut next = match self.tool {
             CROP => self.shot.crop(r).ok_or(tr!(InvalidCrop))?,
             PIXEL => {
                 let mut next = self.shot.duplicate()?;
-                pixelate(&mut next, r);
+                pixelate(&mut next, r, self.scaled_size(14));
                 next
             }
             _ => {
@@ -603,8 +937,41 @@ impl Editor {
                 for point in &mut self.stroke {
                     (point.X, point.Y) = coord((point.X, point.Y));
                 }
-                self.draw(surf.dc, a, b, (3 * self.shot.w / f.w).clamp(3, 32))?;
+                let base = self.line_width();
+                let limit = match self.tool {
+                    TEXT => 256,
+                    STEP => 352,
+                    _ => 32,
+                };
+                let width = (base * self.shot.w / f.w).clamp(base, limit);
+                self.draw(
+                    surf.dc,
+                    a,
+                    b,
+                    width,
+                    Area {
+                        x: 0,
+                        y: 0,
+                        w: self.shot.w,
+                        h: self.shot.h,
+                    },
+                )?;
                 GdiFlush();
+                mark = Some(movement::Mark {
+                    tool: self.tool,
+                    a,
+                    b,
+                    ink: self.ink_color(),
+                    step: self.step,
+                    width,
+                    label: if self.tool == TEXT {
+                        self.p.text(LABEL)
+                    } else {
+                        String::new()
+                    },
+                    stroke: std::mem::take(&mut self.stroke),
+                    offset: (0, 0),
+                });
                 surf.region(Area {
                     x: 0,
                     y: 0,
@@ -613,21 +980,45 @@ impl Editor {
                 })?
             }
         };
+        let Some(change) = Change::between(&self.shot, &next) else {
+            return Ok(());
+        };
         if self.tool == CROP {
             self.zoom = 0;
             self.offset = (0, 0);
         }
+        self.last = mark;
         next.redacted |= self.shot.redacted;
-        let next = Arc::new(next);
+        self.shot = Arc::new(next);
         self.redo.clear();
-        let old = std::mem::replace(&mut self.shot, next);
-        self.undo.push_back(Change::between(old, &self.shot));
+        self.undo.push_back((change, self.step));
+        if self.tool == STEP {
+            self.step = self.step.saturating_add(1);
+        }
         while self.undo.len() > 10
-            || self.undo.iter().map(Change::bytes).sum::<usize>() > 128 * 1024 * 1024
+            || self
+                .undo
+                .iter()
+                .map(|(change, _)| change.bytes())
+                .sum::<usize>()
+                > 128 * 1024 * 1024
         {
             self.undo.pop_front();
         }
+        self.history_buttons();
         Ok(())
+    }
+    unsafe fn history_buttons(&self) {
+        for (id, available) in [(UNDO, !self.undo.is_empty()), (REDO, !self.redo.is_empty())] {
+            let button = self.p.item(id);
+            if (IsWindowEnabled(button) != 0) != available {
+                if !available && GetFocus() == button {
+                    SetFocus(self.p.hwnd);
+                }
+                EnableWindow(button, available as i32);
+                InvalidateRect(button, null_mut(), 0);
+            }
+        }
     }
     pub fn drawing(&self) -> bool {
         self.start.is_some() || self.pan.is_some()
@@ -640,6 +1031,7 @@ impl Editor {
             ReleaseCapture();
         }
         self.preview = None;
+        self.moving = false;
         self.stroke.clear();
         let _ = self.paint();
         true
@@ -650,46 +1042,64 @@ impl Editor {
         let bounded = (pt.0.clamp(f.x, f.x + f.w), pt.1.clamp(f.y, f.y + f.h));
         match msg {
             WM_COMMAND => match l as usize {
-                ARROW..=TEXT | REDACT | HIGHLIGHT | ELLIPSE | PEN => {
+                ARROW..=TEXT | REDACT | HIGHLIGHT | ELLIPSE | PEN | STEP => {
                     theme::select(self.p.hwnd, self.tool, false);
                     self.tool = l as usize;
                     theme::select(self.p.hwnd, self.tool, true);
                     let label = match self.tool {
-                        ARROW => tr!(ArrowHint),
-                        BOX => tr!(BoxHint),
                         PIXEL => tr!(PixelHint),
                         CROP => tr!(CropHint),
-                        TEXT => tr!(TextHint),
                         REDACT => tr!(RedactHint),
-                        ELLIPSE => tr!(EllipseHint),
-                        PEN => tr!(PenHint),
-                        _ => tr!(HighlightHint),
+                        HIGHLIGHT => tr!(HighlightHint),
+                        STEP => tr!(StepHint),
+                        _ => "",
                     };
+                    self.wheel = 0;
+                    self.style_labels();
+                    layout::arrange(&self.p, self.tool);
                     self.p.set(208, label);
-                    for id in [LABEL as usize, 215, 208] {
-                        ShowWindow(
-                            self.p.item(id),
-                            if (id != 208) == (self.tool == TEXT) {
-                                SW_SHOWNA
-                            } else {
-                                SW_HIDE
-                            },
-                        );
+                    let text = self.tool == TEXT;
+                    let style = matches!(self.tool, ARROW | BOX | ELLIPSE | PEN);
+                    for (id, visible) in [
+                        (LABEL as usize, text),
+                        (215, text),
+                        (208, !label.is_empty()),
+                        (COLOR, style),
+                        (WEIGHT, style || self.adjustment().is_some()),
+                    ] {
+                        ShowWindow(self.p.item(id), if visible { SW_SHOWNA } else { SW_HIDE });
                     }
                     if self.tool == TEXT && !cfg!(test) {
                         SetFocus(self.p.item(LABEL as _));
                     }
                 }
+                COLOR | WEIGHT => {
+                    if l as usize == COLOR {
+                        self.ink = self.choose_style(COLOR, self.ink)?;
+                    } else if let Some((slot, _, _)) = self.adjustment() {
+                        self.sizes[slot] = self.choose_style(WEIGHT, self.sizes[slot])?;
+                    } else {
+                        self.weight = self.choose_style(WEIGHT, self.weight)?;
+                    }
+                    self.style_labels();
+                    return Ok(());
+                }
                 REDO => {
-                    if let Some(next) = self.redo.last_mut() {
+                    if let Some((next, step)) = self.redo.last_mut() {
                         next.swap(&mut self.shot)?;
+                        self.last = None;
+                        std::mem::swap(step, &mut self.step);
                         self.undo.push_back(self.redo.pop().unwrap());
+                        self.history_buttons();
                     }
                 }
                 UNDO => {
-                    if let Some(prev) = self.undo.back_mut() {
+                    if let Some((prev, step)) = self.undo.back_mut() {
                         prev.swap(&mut self.shot)?;
+                        self.last = None;
+                        std::mem::swap(step, &mut self.step);
                         self.redo.push(self.undo.pop_back().unwrap());
+                        self.history_buttons();
                     }
                 }
                 _ => return Ok(()),
@@ -698,7 +1108,7 @@ impl Editor {
                 self.cancel_drag();
                 return Ok(());
             }
-            WM_LBUTTONDOWN if pt.1 < ui::TOP * self.p.scale / 96 => return Ok(()),
+            WM_LBUTTONDOWN if !layout::contains(&self.p, pt) => return Ok(()),
             WM_LBUTTONDOWN if self.zoom > 0 && GetKeyState(VK_SPACE as _) < 0 => {
                 self.pan = Some(pt);
                 SetCapture(self.p.hwnd);
@@ -709,6 +1119,9 @@ impl Editor {
             }
             WM_LBUTTONDOWN if pt == bounded => {
                 SetFocus(self.p.hwnd);
+                if GetKeyState(VK_CONTROL as _) < 0 && !self.begin_move() {
+                    return Ok(());
+                }
                 self.start = Some(pt);
                 self.end = pt;
                 self.stroke.clear();
@@ -727,13 +1140,21 @@ impl Editor {
                 ReleaseCapture();
                 if let Some(a) = self.start.take() {
                     self.extend_stroke(bounded);
-                    let result = self.commit(a, bounded);
+                    let result = if self.moving {
+                        self.finish_move(self.delta(a, bounded, f))
+                    } else {
+                        self.commit(a, bounded)
+                    };
                     self.stroke.clear();
                     self.paint()?;
                     return result;
                 }
             }
-            WM_SIZE => self.preview = None,
+            WM_SIZE => {
+                self.cancel_drag();
+                layout::arrange(&self.p, self.tool);
+                self.preview = None;
+            }
             _ => return Ok(()),
         }
         self.paint()
@@ -742,6 +1163,46 @@ impl Editor {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn tool_icons_stay_above_the_label() {
+        unsafe {
+            let _renderer = draw::Renderer::new().unwrap();
+            for scale in [96, 120, 144, 192] {
+                let side = 48 * scale / 96;
+                let canvas = screen::Surface::new(side, side).unwrap();
+                let r = RECT {
+                    right: side,
+                    bottom: side,
+                    ..Default::default()
+                };
+                for id in [
+                    ARROW, BOX, ELLIPSE, PEN, TEXT, STEP, HIGHLIGHT, PIXEL, REDACT, CROP,
+                ] {
+                    PatBlt(canvas.dc, 0, 0, side, side, BLACKNESS);
+                    assert!(tool_icon(canvas.dc, id, r, theme::INK));
+                    GdiFlush();
+                    let mut count = 0;
+                    for (i, pixel) in canvas.bytes().as_chunks::<4>().0.iter().enumerate() {
+                        if pixel[..3] != [0; 3] {
+                            let (x, y) = (i as i32 % side, i as i32 / side);
+                            assert!(
+                                (side / 4..3 * side / 4).contains(&x) && y < side / 2,
+                                "{id} at {scale}: {x},{y}"
+                            );
+                            count += 1;
+                        }
+                    }
+                    assert!(count > 0);
+                }
+            }
+        }
+    }
+    #[test]
+    fn stroke_choices_keep_the_original_defaults() {
+        assert_eq!(INKS[0].0, theme::rgb(theme::ACCENT));
+        assert_eq!(WEIGHTS[1].0, 3);
+        assert!(WEIGHTS.windows(2).all(|pair| pair[0].0 < pair[1].0));
+    }
     #[test]
     fn undo_keeps_changed_rows_and_preserves_pins() {
         let old = Arc::new(Shot {
@@ -752,7 +1213,7 @@ mod tests {
         });
         let mut edited = old.duplicate().unwrap();
         edited.data[8000..9600].fill(1);
-        let mut change = Change::between(old.clone(), &edited);
+        let mut change = Change::between(&old, &edited).unwrap();
         assert_eq!(change.bytes(), 1600);
         let mut current = Arc::new(edited);
         let pin = current.clone();
@@ -797,6 +1258,22 @@ mod tests {
         assert_eq!(pixels, [0; 6]);
     }
     #[test]
+    fn pixel_blocks_respect_strength_and_edges() {
+        for block in [7, 14, 42] {
+            let mut s = Shot {
+                redacted: false,
+                w: 45,
+                h: 1,
+                data: (0..45).flat_map(|x| [x, 0, 0, 0]).collect(),
+            };
+            pixelate(&mut s, Area::between((1, 0), (44, 1)), block);
+            assert_eq!(s.data[0], 0);
+            assert_eq!(s.data[4], (block as u8).div_ceil(2));
+            assert_ne!(s.data[4], s.data[4 * (block as usize + 1)]);
+            assert_eq!(s.data[44 * 4], 44);
+        }
+    }
+    #[test]
     fn pixel_bounds() {
         let mut s = Shot {
             redacted: false,
@@ -804,7 +1281,7 @@ mod tests {
             h: 1,
             data: vec![0, 0, 4, 0, 200, 20, 6, 0, 8, 9, 10, 0],
         };
-        pixelate(&mut s, Area::between((0, 0), (2, 1)));
+        pixelate(&mut s, Area::between((0, 0), (2, 1)), 14);
         assert_eq!(s.data, [100, 10, 5, 0, 100, 10, 5, 0, 8, 9, 10, 0]);
     }
 }

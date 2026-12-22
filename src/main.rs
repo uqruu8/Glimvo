@@ -760,7 +760,10 @@ impl App {
                     }
                 }
                 (WM_COMMAND, ui::CANCEL) => self.editor = None,
-                (WM_DPICHANGED, _) => ed.p.monitor_changed()?,
+                (WM_DPICHANGED, _) => {
+                    ed.p.monitor_changed()?;
+                    ed.event(WM_SIZE, 0)?;
+                }
                 (WM_COMMAND, 209) => {
                     self.pin = Some(pin::Pin::show(&ed.shot)?);
                 }
@@ -1052,6 +1055,7 @@ unsafe fn start() -> Result<(), String> {
                         match m.wParam {
                             83 => ui::APPLY,
                             89 => editor::REDO,
+                            90 if GetKeyState(VK_SHIFT as _) < 0 => editor::REDO,
                             _ => editor::UNDO,
                         },
                         0,

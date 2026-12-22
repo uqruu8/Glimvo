@@ -87,7 +87,8 @@ pub unsafe fn button(item: &DRAWITEMSTRUCT) -> bool {
     let rc = item.rcItem;
     let saved = SaveDC(dc);
     let primary = item.CtlID == ui::APPLY as u32 || selected(item.hwndItem);
-    let hovered = GetWindowLongPtrW(item.hwndItem, GWLP_USERDATA) & 2 != 0;
+    let disabled = item.itemState & windows_sys::Win32::UI::Controls::ODS_DISABLED != 0;
+    let hovered = !disabled && GetWindowLongPtrW(item.hwndItem, GWLP_USERDATA) & 2 != 0;
     let pressed = item.itemState & ODS_SELECTED != 0;
     let mut buf = [0u16; 128];
     let n = GetWindowTextW(item.hwndItem, buf.as_mut_ptr(), 128);
@@ -120,9 +121,22 @@ pub unsafe fn button(item: &DRAWITEMSTRUCT) -> bool {
     let font = SendMessageW(item.hwndItem, WM_GETFONT, 0, 0);
     SelectObject(dc, font as _);
     SetBkMode(dc, TRANSPARENT as _);
-    SetTextColor(dc, if primary && !pressed { BASE } else { INK });
+    SetTextColor(
+        dc,
+        if disabled {
+            rgb(0x9d91a5)
+        } else if primary && !pressed {
+            BASE
+        } else {
+            INK
+        },
+    );
 
     let mut bounds = rc;
+    let icon = if primary && !pressed { BASE } else { ACCENT };
+    if editor::tool_icon(dc, item.CtlID as usize, rc, icon) {
+        bounds.top += (rc.bottom - rc.top) * 5 / 12;
+    }
     DrawTextW(
         dc,
         buf.as_ptr(),

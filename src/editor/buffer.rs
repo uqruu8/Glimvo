@@ -22,6 +22,15 @@ unsafe extern "system" fn present(
         );
     };
     match msg {
+        WM_GETMINMAXINFO if l != 0 => {
+            let dpi = ui::monitor(hwnd).map_or(96, |(_, dpi)| dpi);
+            let limits = &mut *(l as *mut MINMAXINFO);
+            limits.ptMinTrackSize = POINT {
+                x: 524 * dpi / 96,
+                y: 370 * dpi / 96,
+            };
+            0
+        }
         WM_ERASEBKGND => 1,
         WM_PAINT => {
             let mut ps = PAINTSTRUCT::default();
