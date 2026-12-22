@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.6.0 - 2026-12-22
+
+- Keep tools beside the image in larger windows and above it in smaller ones. The toolbar follows the interface language.
+- Number steps with a click. Move the latest annotation with Ctrl and drag, or nudge it with Ctrl and the arrow keys.
+- Adjust drawing color, line width, text size, step size, pixel block size and highlight opacity. Changing a setting keeps redo history.
+- Disable unavailable undo and redo actions. Redaction still clears both histories.
+
 ## 1.5.1 - 2026-12-22
 
 - Prevent the edges of the capture hint from flickering during fast pointer movement before a drag.

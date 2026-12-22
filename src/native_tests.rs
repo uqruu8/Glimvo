@@ -16,6 +16,36 @@ fn editor_resource_cycles() {
         let counts = || {
             [GR_GDIOBJECTS, GR_USEROBJECTS].map(|kind| GetGuiResources(GetCurrentProcess(), kind))
         };
+        // Service deferred window cleanup as the app's message loop would.
+        let settle = || {
+            let mut msg = MSG::default();
+            let until = std::time::Instant::now() + std::time::Duration::from_millis(400);
+            loop {
+                while PeekMessageW(&mut msg, null_mut(), 0, 0, PM_REMOVE) != 0 {
+                    DispatchMessageW(&msg);
+                }
+                let remaining = until.saturating_duration_since(std::time::Instant::now());
+                if remaining.is_zero() {
+                    break;
+                }
+                MsgWaitForMultipleObjects(
+                    0,
+                    null_mut(),
+                    0,
+                    remaining.as_millis() as u32 + 1,
+                    QS_ALLINPUT,
+                );
+            }
+            GdiFlush();
+            counts()
+        };
+        let after_close = |editor: editor::Editor| {
+            let hwnd = editor.p.hwnd;
+            drop(editor);
+            GdiFlush();
+            assert_eq!(IsWindow(hwnd), 0);
+            settle()
+        };
         let cycle = || {
             let shot = Shot {
                 redacted: false,
@@ -37,18 +67,44 @@ fn editor_resource_cycles() {
             editor.event(WM_SIZE, 0).unwrap();
             assert_eq!(SendMessageW(hwnd, WM_ERASEBKGND, 0, 0), 1);
             editor.check_frames();
+            assert_ne!(GetCapture(), hwnd);
+            SetFocus(null_mut());
             UpdateWindow(hwnd);
-            let open = counts();
-            drop(editor);
-            GdiFlush();
-            (open, counts())
+            let open = settle();
+            (open, after_close(editor))
         };
         cycle();
         let initial = cycle();
-        for _ in 0..12 {
-            assert_eq!(cycle(), initial);
-        }
-        println!("GDI/USER editor open/closed across 12 cycles: {initial:?}");
+        let samples = std::array::from_fn::<_, 12, _>(|_| cycle());
+        println!("GDI/USER open and closed over 12 cycles: {initial:?}");
+        let original = Arc::new(Shot {
+            redacted: false,
+            w: 3840,
+            h: 2160,
+            data: [4, 18, 95, 0].repeat(3840 * 2160),
+        });
+        let cycle_4k = || {
+            let mut editor = editor::Editor::shared(Arc::clone(&original), "window").unwrap();
+            let start = std::time::Instant::now();
+            editor.annotate_sample();
+            println!("4K two markers and one arrow: {:?}", start.elapsed());
+            let marked = Arc::clone(&editor.shot);
+            assert!(marked.data != original.data);
+            for _ in 0..3 {
+                editor.event(WM_COMMAND, editor::UNDO as _).unwrap();
+            }
+            assert!(editor.shot.data == original.data);
+            for _ in 0..3 {
+                editor.event(WM_COMMAND, editor::REDO as _).unwrap();
+            }
+            assert!(editor.shot.data == marked.data);
+            after_close(editor)
+        };
+        let closed = cycle_4k();
+        assert_eq!(samples, [initial; 12]);
+        assert_eq!(closed, initial.1);
+        assert_eq!(cycle_4k(), closed);
+        println!("GDI/USER after each 4K cycle: {closed:?}");
     }
 }
 

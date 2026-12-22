@@ -25,9 +25,9 @@
 
 Glimvo is a small, offline screen capture and recording app for Windows 10 and 11 x64. It lives in the system tray so you can grab a screenshot, mark it up and paste it without opening a separate editor. The app is written entirely in Rust and uses native Windows APIs. No account, uploads or telemetry.
 
-## Download Glimvo 1.5.1
+## Download Glimvo 1.6.0
 
-**[Install Glimvo for Windows x64](https://github.com/uqruu8/Glimvo/releases/download/v1.5.1/Glimvo-1.5.1-setup-x64.exe)** (recommended) · **[Portable EXE](https://github.com/uqruu8/Glimvo/releases/download/v1.5.1/Glimvo-1.5.1-portable-x64.exe)** · [SHA-256](https://github.com/uqruu8/Glimvo/releases/download/v1.5.1/SHA256SUMS.txt)
+**[Install Glimvo for Windows x64](https://github.com/uqruu8/Glimvo/releases/download/v1.6.0/Glimvo-1.6.0-setup-x64.exe)** (recommended) · **[Portable EXE](https://github.com/uqruu8/Glimvo/releases/download/v1.6.0/Glimvo-1.6.0-portable-x64.exe)** · [SHA-256](https://github.com/uqruu8/Glimvo/releases/download/v1.6.0/SHA256SUMS.txt)
 
 The installer adds a Start menu shortcut for your account. Desktop and startup shortcuts are optional. The portable version runs from one file in a writable folder. Settings are saved beside the EXE in `glimvo.ini`. Glimvo keeps the previous settings in `glimvo.ini.bak` for recovery.
 
@@ -78,7 +78,7 @@ MP4 uses Windows Media Foundation and records up to 1920×1080 for 30 minutes. G
 - Window capture and recording ask the selected window to draw its own image, even when covered. If that fails or returns a blank frame, the visible screen area is used and may include other windows. Glimvo opens these screenshots in the editor before copying or saving. Check recordings before sharing.
 - In **Appearance**, choose dark, light or system mode and one of six accents. If the window is short, use the wheel or Page Up/Down to scroll the card.
 
-![Glimvo Appearance settings in dark mode with six accents](docs/screenshots/settings-en.png)
+![Glimvo editor showing numbered steps and an arrow on the Appearance settings](docs/screenshots/settings-en.png)
 
 ## Project
 
