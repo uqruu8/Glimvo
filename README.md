@@ -22,8 +22,8 @@
 
 Glimvo is a fast, offline screen capture and recording app for Windows 10 and 11 (x64). It lives quietly in your system tray so you can grab a screenshot, annotate it, and paste it right away—without opening a separate editor. Built entirely in Rust using native Windows APIs: no accounts, no cloud uploads, and no telemetry.
 
-- **Lightweight by design:** Under **0.6 MB** (`583.5 KiB`) total app size, **~8.5 MiB** of RAM at idle, and **0% CPU** in the background (no idle timers).
-- **Privacy-first:** 100% offline. Redacted captures are excluded from Windows clipboard history, and all captures stay out of cloud sync.
+- **Lightweight by design:** **684.0 KiB** (`700,416` bytes) portable app size, **~8.5 MiB** of RAM at idle, and **0% CPU** in the background (no idle timers).
+- **Privacy-first:** Captures stay on this PC. Redacted captures are excluded from Windows clipboard history, and all captures stay out of cloud sync. The app contacts GitHub only when you choose **Check for updates**.
 - **Built-in editor & recorder:** Annotate, blur, redact, number steps, pin captures, capture scrolling pages, and record silent MP4 or GIF clips.
 
 <div align="center">
@@ -32,11 +32,11 @@ Glimvo is a fast, offline screen capture and recording app for Windows 10 and 11
 
 ## Performance at a glance
 
-Measured on Windows 10 x64 (1920×1080 display) using the v1.7.2 release build:
+File size is the published v1.7.2 portable executable (`700,416` bytes). The other rows were measured on Windows 10 x64 with a 1920×1080 display using the v1.7.2 release build:
 
 | What you do | Measured result | What it means |
 | :--- | :--- | :--- |
-| **App file size** | **583.5 KiB** (< 0.6 MB) | Single tiny executable—smaller than a single phone photo |
+| **App file size** | **684.0 KiB** (`700,416` bytes) | Single tiny executable for the published v1.7.2 portable build |
 | **Launch to tray** | **0.17 s** (171 ms) | Ready almost instantly on startup |
 | **Sitting idle in tray** | **~8.5 MiB RAM · 0% CPU** | Uses ~1.7 MiB private RAM and zero CPU (no background timers) |
 | **Opening capture overlay** | **0.05 – 0.09 s** (47–90 ms) | Screen selection appears in under a tenth of a second |
@@ -49,7 +49,7 @@ Measured on Windows 10 x64 (1920×1080 display) using the v1.7.2 release build:
 
 **[Installer (EXE)](https://github.com/uqruu8/Glimvo/releases/download/v1.7.2/Glimvo-1.7.2-setup-x64.exe)** *(recommended)* · **[Portable EXE](https://github.com/uqruu8/Glimvo/releases/download/v1.7.2/Glimvo-1.7.2-portable-x64.exe)** · [SHA-256](https://github.com/uqruu8/Glimvo/releases/download/v1.7.2/SHA256SUMS.txt)
 
-- **Installer vs. Portable:** Setup adds a Start menu shortcut (desktop and startup shortcuts are optional). The portable build runs from a single file in any writable folder. Settings live in `%APPDATA%\Glimvo\glimvo.ini` with automatic one-time migration from legacy locations.
+- **Installer vs. Portable:** Setup adds a Start menu shortcut (desktop and startup shortcuts are optional). The portable build runs from a single file in any writable folder. Settings are saved beside the EXE in `glimvo.ini`. Glimvo keeps the previous settings in `glimvo.ini.bak` for recovery.
 - **Manual updates only:** Glimvo only contacts GitHub when you click **Check for updates** in the tray menu. If a newer version is found (or the check fails), click **Yes** to open the [latest release](https://github.com/uqruu8/Glimvo/releases/latest) in your browser—nothing is ever downloaded or installed automatically.
 - **Upgrading & verification:** Finish any edits or recordings before updating (Setup can close a running copy; exit the portable app before replacing it). Binaries are unsigned, so you can verify your download against `SHA256SUMS.txt`.
 

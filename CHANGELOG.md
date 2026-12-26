@@ -1,9 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- Correct the English and Arabic guides so they describe `glimvo.ini` beside the executable and the published v1.7.2 portable size of 684.0 KiB (`700,416` bytes).
+
 ## 1.7.2 - 2026-12-26
 
-- Store `glimvo.ini` in `%APPDATA%\Glimvo\glimvo.ini` instead of the working directory or Desktop, with one-time migration from legacy locations.
-- Use `x64compatible` architecture directives in the Inno Setup 6 installer script.
+- Use `x64compatible` architecture directives in the installer script.
 
 ## 1.7.1 - 2026-12-26
 
