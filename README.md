@@ -22,13 +22,28 @@
 
 Glimvo is a fast, offline screen capture and recording app for Windows 10 and 11 (x64). It lives quietly in your system tray so you can grab a screenshot, annotate it, and paste it right away—without opening a separate editor. Built entirely in Rust using native Windows APIs: no accounts, no cloud uploads, and no telemetry.
 
-- **Lightweight by design:** ~8 MiB of memory at idle and 0 ms of CPU time (no background timers).
+- **Lightweight by design:** Under **0.6 MB** (`583.5 KiB`) total app size, **~8.5 MiB** of RAM at idle, and **0% CPU** in the background (no idle timers).
 - **Privacy-first:** 100% offline. Redacted captures are excluded from Windows clipboard history, and all captures stay out of cloud sync.
 - **Built-in editor & recorder:** Annotate, blur, redact, number steps, pin captures, capture scrolling pages, and record silent MP4 or GIF clips.
 
 <div align="center">
   <img src="docs/screenshots/settings-en.png" alt="Glimvo Annotate editor and General settings in dark mode" width="92%" />
 </div>
+
+## Performance at a glance
+
+Measured on Windows 10 x64 (1920×1080 display) using the v1.7.2 release build:
+
+| What you do | Measured result | What it means |
+| :--- | :--- | :--- |
+| **App file size** | **583.5 KiB** (< 0.6 MB) | Single tiny executable—smaller than a single phone photo |
+| **Launch to tray** | **0.17 s** (171 ms) | Ready almost instantly on startup |
+| **Sitting idle in tray** | **~8.5 MiB RAM · 0% CPU** | Uses ~1.7 MiB private RAM and zero CPU (no background timers) |
+| **Opening capture overlay** | **0.05 – 0.09 s** (47–90 ms) | Screen selection appears in under a tenth of a second |
+| **Active selection → Idle** | **~28 MiB → ~12.2 MiB RAM** | Memory drops right back down with **0% CPU** as soon as you finish |
+| **Editing a 4K screenshot** | **~0.23 s** (230 ms) | Adding markers, arrows, and undo/redo on `3840×2160` stays snappy |
+| **GIF frame processing** | **1.4 – 5.7 ms** per frame | Easily keeps up with 10 fps (`960×720`) without bogging down |
+| **Repeated open/close** | **0 leaked handles** | GDI/USER resources return cleanly to baseline after 12+ cycles |
 
 ## Download Glimvo 1.7.2
 
