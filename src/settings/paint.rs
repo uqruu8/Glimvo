@@ -860,7 +860,7 @@ impl Canvas<'_> {
             DT_LEFT,
         );
     }
-    unsafe fn chrome(&self, page: Page, thumb: Option<RECT>, skin: &Skin) {
+    unsafe fn chrome(&self, page: Page, thumb: Option<RECT>, _skin: &Skin) {
         let c = self.colors;
         let f = self.fonts;
         self.glassy(self.rect, c.base, 0, self.rect.bottom);
@@ -871,15 +871,6 @@ impl Canvas<'_> {
             self.rect.bottom,
         );
         self.fill(self.bounds([NAV_W - 1, 0, 1, SETTINGS_H]), c.line);
-        if let Some(pos) = skin.slide_active(6) {
-            let mut r = self.bounds([14, CARD_TOP, NAV_W - 28, 38]);
-            let step = ui::scaled([0, CARD_TOP + 44, 0, 0], f.dpi)[1]
-                - ui::scaled([0, CARD_TOP, 0, 0], f.dpi)[1];
-            let dy = (pos * step as f32).round() as i32;
-            r.top += dy;
-            r.bottom += dy;
-            self.round(r, 10, c.tint, c.tint);
-        }
         self.logo(24, 22);
         let mut version = self.bounds([28, 0, 140, 36]);
         version.top = self.rect.bottom - self.px(56);
@@ -1113,8 +1104,8 @@ impl Canvas<'_> {
             60..=65 => {
                 let i = id - NAV;
                 let active = skin.page.get().tab() == id;
-                let pos = skin.slide_value(6, skin.page.get() as usize as f32, false);
-                let moving = (pos - skin.page.get() as usize as f32).abs() > 0.02;
+                let pos = skin.page.get() as usize as f32;
+                let moving = false;
                 let step = ui::scaled([0, CARD_TOP + 44, 0, 0], f.dpi)[1]
                     - ui::scaled([0, CARD_TOP, 0, 0], f.dpi)[1];
                 let dy = ((pos - i as f32) * step as f32).round() as i32;

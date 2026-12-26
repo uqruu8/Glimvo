@@ -1,12 +1,25 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1200" height="336" viewBox="0 0 1200 336" role="img" aria-label="Glimvo">
 <defs>
 <radialGradient id="night"><stop stop-color="#321537"/><stop offset="1" stop-color="#100c16"/></radialGradient>
-<g id="lines" fill="none" stroke-width="2"><path stroke="#9765ae" opacity="0.35" d="M-60 -10q-90 44 -90 134v60q0 85 -155 130" transform="translate(130 0)"/><path stroke="#9765ae" opacity="0.39999999999999997" d="M-40 -10q-90 44 -90 134v60q0 85 -155 130" transform="translate(130 0)"/><path stroke="#9765ae" opacity="0.44999999999999996" d="M-20 -10q-90 44 -90 134v60q0 85 -155 130" transform="translate(130 0)"/><path stroke="#ffb566" opacity="1" d="M0 -10q-90 44 -90 134v60q0 85 -155 130" transform="translate(130 0)"/><path stroke="#9765ae" opacity="0.55" d="M20 -10q-90 44 -90 134v60q0 85 -155 130" transform="translate(130 0)"/><path stroke="#9765ae" opacity="0.6" d="M40 -10q-90 44 -90 134v60q0 85 -155 130" transform="translate(130 0)"/><path stroke="#9765ae" opacity="0.65" d="M60 -10q-90 44 -90 134v60q0 85 -155 130" transform="translate(130 0)"/><path stroke="#9765ae" opacity="0.7" d="M80 -10q-90 44 -90 134v60q0 85 -155 130" transform="translate(130 0)"/><path stroke="#9765ae" opacity="0.75" d="M100 -10q-90 44 -90 134v60q0 85 -155 130" transform="translate(130 0)"/></g>
+<linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#221e33"/><stop offset="55%" stop-color="#171422"/><stop offset="100%" stop-color="#0f0d18"/></linearGradient>
+<radialGradient id="sh" cx=".22" cy=".16" r=".78"><stop offset="0%" stop-color="#9b82ff" stop-opacity=".26"/><stop offset="48%" stop-color="#6d56c9" stop-opacity=".06"/><stop offset="100%" stop-opacity="0"/></radialGradient>
+<linearGradient id="rm" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#fff" stop-opacity=".22"/><stop offset="35%" stop-color="#d8c8ff" stop-opacity=".09"/><stop offset="100%" stop-color="#fff" stop-opacity=".04"/></linearGradient>
+<linearGradient id="gg" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#e5d5ff"/><stop offset="52%" stop-color="#c4a2fb"/><stop offset="100%" stop-color="#9f7bf2"/></linearGradient>
+<linearGradient id="br" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#d8c1ff"/><stop offset="100%" stop-color="#a884f5"/></linearGradient>
+<linearGradient id="dt" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#ffd580"/><stop offset="100%" stop-color="#f59e0b"/></linearGradient>
+<radialGradient id="dg" cx=".5" cy=".5" r=".5"><stop offset="0%" stop-color="#ffb84d" stop-opacity=".34"/><stop offset="100%" stop-color="#ffb84d" stop-opacity="0"/></radialGradient>
+<g id="lines" fill="none" stroke-width="2"><path stroke="#9765ae" opacity="0.35" d="M-60 -10q-90 44 -90 134v60q0 85 -155 130" transform="translate(130 0)"/><path stroke="#9765ae" opacity="0.4" d="M-40 -10q-90 44 -90 134v60q0 85 -155 130" transform="translate(130 0)"/><path stroke="#9765ae" opacity="0.45" d="M-20 -10q-90 44 -90 134v60q0 85 -155 130" transform="translate(130 0)"/><path stroke="#ffb566" opacity="1" d="M0 -10q-90 44 -90 134v60q0 85 -155 130" transform="translate(130 0)"/><path stroke="#9765ae" opacity="0.55" d="M20 -10q-90 44 -90 134v60q0 85 -155 130" transform="translate(130 0)"/><path stroke="#9765ae" opacity="0.6" d="M40 -10q-90 44 -90 134v60q0 85 -155 130" transform="translate(130 0)"/><path stroke="#9765ae" opacity="0.65" d="M60 -10q-90 44 -90 134v60q0 85 -155 130" transform="translate(130 0)"/><path stroke="#9765ae" opacity="0.7" d="M80 -10q-90 44 -90 134v60q0 85 -155 130" transform="translate(130 0)"/><path stroke="#9765ae" opacity="0.75" d="M100 -10q-90 44 -90 134v60q0 85 -155 130" transform="translate(130 0)"/></g>
 </defs>
 <rect width="1200" height="336" rx="24" fill="url(#night)"/>
 <use href="#lines"/><use href="#lines" transform="rotate(180 600 168)"/>
-<g transform="translate(340 55) scale(5)"><path fill="#c69bff" fill-rule="evenodd" d="M9 4H23Q29 4 29 10V11H24.5V10.5Q24.5 8.5 22.5 8.5H9.5Q7.5 8.5 7.5 10.5V21.5Q7.5 23.5 9.5 23.5H22.5Q24.5 23.5 24.5 21.5V21H29V22Q29 28 23 28H9Q3 28 3 22V10Q3 4 9 4ZM13 14H21V18H13Z"/><rect x="23" y="13" width="6" height="6" rx="1" fill="#ffb566"/></g>
+<g transform="translate(328 52) scale(0.175)"><rect x="44" y="44" width="936" height="936" rx="220" fill="url(#bg)"/>
+<rect x="44" y="44" width="936" height="936" rx="220" fill="url(#sh)"/>
+<rect x="48" y="48" width="928" height="928" rx="216" fill="none" stroke="url(#rm)" stroke-width="8"/>
+<circle cx="716" cy="512" r="145" fill="url(#dg)"/>
+<path d="M702 326H386A118 118 0 0 0 268 444V580A118 118 0 0 0 386 698H702" fill="none" stroke="url(#gg)" stroke-width="106" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="424" y="465" width="166" height="94" rx="28" fill="url(#br)"/>
+<rect x="652" y="448" width="128" height="128" rx="30" fill="url(#dt)"/></g>
 <g font-family="Arial,DejaVu Sans,sans-serif" text-anchor="middle">
-<text x="700" y="183" font-weight="700" font-size="110" letter-spacing="-5" fill="#fff0da">Glimvo</text>
+<text x="710" y="183" font-weight="700" font-size="110" letter-spacing="-5" fill="#fff0da">Glimvo</text>
 <text x="600" y="259" font-size="32" fill="#d6b7f6" direction="rtl">التقاط الشاشة وتسجيلها دون اتصال</text>
 </g></svg>

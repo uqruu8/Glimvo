@@ -275,12 +275,8 @@ impl Settings {
             SendMessageW(self.hwnd, WM_SETREDRAW, 0, 0);
         }
         self.skin.page.set(page);
-        if visible && old != page {
-            self.skin
-                .slide_to(6, old as usize as f32, page as usize as f32);
-        } else if !visible {
-            self.skin.set_slide(6, page as usize as f32);
-        }
+        let _ = (visible, old);
+        self.skin.set_slide(6, page as usize as f32);
         let bottom = self.show_controls(|id| page.shows(id));
         let height = match page {
             Page::Appearance => 180,
