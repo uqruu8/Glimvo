@@ -1,4 +1,4 @@
-ï»¿#define AppExe AddBackslash(SourcePath) + "..\target\release\glimvo.exe"
+#define AppExe AddBackslash(SourcePath) + "..\target\release\glimvo.exe"
 #define AppVersion GetStringFileInfo(AppExe, "ProductVersion")
 
 [Setup]
@@ -14,7 +14,8 @@ VersionInfoTextVersion={#AppVersion}
 VersionInfoProductTextVersion={#AppVersion}
 VersionInfoCompany=uqruu8
 VersionInfoDescription=Glimvo Setup
-SetupArchitecture=x64
+ArchitecturesAllowed=x64compatible
+ArchitecturesInstallIn64BitMode=x64compatible
 MinVersion=10.0
 PrivilegesRequired=lowest
 DefaultDirName={localappdata}\Programs\Glimvo
@@ -39,7 +40,7 @@ Name: "ar"; MessagesFile: "compiler:Languages\Arabic.isl"
 
 [CustomMessages]
 en.StartWithWindows=Start Glimvo with Windows
-ar.StartWithWindows=ØªØ´ØºÙŠÙ„ Glimvo Ø¹Ù†Ø¯ Ø¨Ø¯Ø¡ ØªØ´ØºÙŠÙ„ ÙˆÙŠÙ†Ø¯ÙˆØ²
+ar.StartWithWindows=ÊÔÛíá Glimvo ÚäÏ ÈÏÁ ÊÔÛíá æíäÏæÒ
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; Flags: unchecked
