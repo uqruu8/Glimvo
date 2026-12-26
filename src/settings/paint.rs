@@ -455,7 +455,7 @@ impl Canvas<'_> {
             self.bounds([EDGE - w - 8, y - 4, w + 8, h + 8]),
             (h + 8) / 2,
             c.field,
-            c.line,
+            c.field,
         );
     }
     unsafe fn chrome(&self, page: Page, thumb: Option<RECT>) {
@@ -644,7 +644,7 @@ impl Canvas<'_> {
                 self.bounds([x, -4, width * count as i32 + 8, h + 8]),
                 (h + 8) / 2,
                 c.field,
-                c.line,
+                c.field,
             );
         }
         let state = |normal| {
