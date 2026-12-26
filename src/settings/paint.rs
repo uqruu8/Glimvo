@@ -13,7 +13,6 @@ struct Palette {
     card: u32,
     line: u32,
     field: u32,
-    border: u32,
     button: u32,
     hover: u32,
     pressed: u32,
@@ -93,22 +92,21 @@ impl Palette {
         };
         let tone = |dark, bright| rgb(if light { bright } else { dark });
         let (solid, accent) = Self::swatch(light, look.accent);
-        let base = tone(0x171420, 0xF6F5FA);
+        let base = tone(0x111113, 0xF7F7F8);
         Self {
             light,
             base,
             accent,
             solid,
-            rail: tone(0x13111B, 0xEFEEF5),
-            card: tone(0x211E2D, 0xFFFFFF),
-            line: tone(0x363143, 0xE3E0EB),
-            field: tone(0x191622, 0xF8F7FB),
-            border: tone(0x484257, 0xD5D0E1),
-            button: tone(0x312D41, 0xEFEDF6),
-            hover: tone(0x3D374F, 0xE6E3F1),
-            pressed: tone(0x48405B, 0xDAD6E9),
-            ink: tone(0xF7F5FF, 0x211D2F),
-            muted: tone(0xB6B0C7, 0x615B73),
+            rail: tone(0x0C0C0E, 0xEFEFF2),
+            card: tone(0x1B1B1F, 0xFFFFFF),
+            line: tone(0x2A2A30, 0xE2E2E7),
+            field: tone(0x141417, 0xF2F2F5),
+            button: tone(0x25252B, 0xEAEAEF),
+            hover: tone(0x2F2F37, 0xE0E0E7),
+            pressed: tone(0x393942, 0xD5D5DE),
+            ink: tone(0xF4F4F6, 0x18181B),
+            muted: tone(0xA8A8B3, 0x55555F),
             warning: tone(0xFFC37B, 0xA75011),
             tint: blend(base, accent, 13),
             on_accent: if light || look.accent == Accent::Crimson {
@@ -116,7 +114,7 @@ impl Palette {
             } else {
                 base
             },
-            off: tone(0x77728A, 0x777186),
+            off: tone(0x6E6E78, 0x757580),
         }
     }
 }
@@ -177,6 +175,97 @@ impl Fonts {
     }
 }
 
+unsafe fn apply_round_region(hwnd: HWND, dpi: i32) {
+    let mut r = RECT::default();
+    if GetClientRect(hwnd, &mut r) == 0 {
+        return;
+    }
+    let radius = (12 * dpi / 96).max(4);
+    let ellipse = (radius - 1).max(1) * 2;
+    let region = CreateRoundRectRgn(1, 1, r.right, r.bottom, ellipse, ellipse);
+    if !region.is_null() && SetWindowRgn(hwnd, region, 1) == 0 {
+        DeleteObject(region);
+    }
+}
+
+const ANIMATE_SLIDE: usize = 12;
+const SLIDE_MS: f32 = 160.0;
+
+#[derive(Clone, Copy)]
+struct SlideAnim {
+    from: f32,
+    to: f32,
+    start: std::time::Instant,
+}
+impl SlideAnim {
+    fn done(val: f32) -> Self {
+        Self {
+            from: val,
+            to: val,
+            start: std::time::Instant::now(),
+        }
+    }
+    fn value(self, now: std::time::Instant) -> (f32, bool) {
+        if (self.to - self.from).abs() < f32::EPSILON {
+            return (self.to, false);
+        }
+        let elapsed = now.duration_since(self.start).as_secs_f32() * 1000.0;
+        if elapsed >= SLIDE_MS {
+            (self.to, false)
+        } else {
+            let t = (elapsed / SLIDE_MS).clamp(0.0, 1.0);
+            let eased = 1.0 - (1.0 - t).powi(3);
+            (self.from + (self.to - self.from) * eased, true)
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+struct Group {
+    slot: usize,
+    first: usize,
+    count: usize,
+    y: i32,
+    w: i32,
+    h: i32,
+}
+fn group_for(id: usize) -> Group {
+    match id {
+        26..=27 => Group {
+            slot: 7,
+            first: 26,
+            count: 2,
+            y: CODEC_Y,
+            w: OPTION_W,
+            h: 32,
+        },
+        28..=29 => Group {
+            slot: 8,
+            first: 28,
+            count: 2,
+            y: FPS_Y,
+            w: OPTION_W,
+            h: 32,
+        },
+        70..=72 => Group {
+            slot: 9,
+            first: MODE,
+            count: Appearance::SCHEMES.len(),
+            y: 95,
+            w: MODE_W,
+            h: 34,
+        },
+        _ => Group {
+            slot: 10,
+            first: LANG,
+            count: i18n::LANGUAGES.len(),
+            y: 92,
+            w: LANG_W,
+            h: 32,
+        },
+    }
+}
+
 pub(super) struct Skin {
     pub page: Cell<Page>,
     pub pane: pane::Pane,
@@ -186,11 +275,22 @@ pub(super) struct Skin {
     colors: Cell<Palette>,
     fonts: RefCell<Fonts>,
     corners: RefCell<rounded::Corners>,
+    shadow: RefCell<shadow::Shadow>,
+    slides: RefCell<[Option<SlideAnim>; 11]>,
+    slide_timer: Cell<bool>,
+    win11: bool,
     rtl: bool,
 }
 impl Skin {
     pub unsafe fn attach(panel: &Panel, look: Appearance) -> Result<Box<Self>, String> {
         let colors = Palette::new(look);
+        let round_corners: u32 = 2; // DWMWCP_ROUND
+        let win11 = windows_sys::Win32::Graphics::Dwm::DwmSetWindowAttribute(
+            panel.hwnd,
+            33, // DWMWA_WINDOW_CORNER_PREFERENCE
+            (&raw const round_corners).cast(),
+            size_of::<u32>() as _,
+        ) >= 0;
         let skin = Box::new(Self {
             owner: panel.hwnd,
             pane: pane::Pane::new(panel.hwnd, panel.scale)?,
@@ -200,6 +300,10 @@ impl Skin {
             colors: Cell::new(colors),
             fonts: RefCell::new(Fonts::new(panel.scale)?),
             corners: RefCell::new(rounded::Corners::new(panel.scale)?),
+            shadow: RefCell::new(shadow::Shadow::new()?),
+            slides: RefCell::default(),
+            slide_timer: Cell::new(false),
+            win11,
             rtl: i18n::rtl(),
         });
         for hwnd in [panel.hwnd, skin.pane.body] {
@@ -213,12 +317,85 @@ impl Skin {
         if colors.light {
             theme::titlebar_mode(panel.hwnd, false);
         }
+        if !win11 {
+            apply_round_region(panel.hwnd, panel.scale);
+        }
+        SetWindowPos(
+            panel.hwnd,
+            null_mut(),
+            0,
+            0,
+            0,
+            0,
+            SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED,
+        );
         Ok(skin)
     }
     pub unsafe fn detach(&self, hwnd: HWND) {
         self.pane.stop();
+        if self.slide_timer.replace(false) {
+            KillTimer(hwnd, ANIMATE_SLIDE);
+        }
         RemoveWindowSubclass(self.pane.body, Some(subclass), 1);
         RemoveWindowSubclass(hwnd, Some(subclass), 1);
+    }
+    unsafe fn ensure_slide_timer(&self) {
+        if !self.slide_timer.get()
+            && IsWindowVisible(self.owner) != 0
+            && SetTimer(self.owner, ANIMATE_SLIDE, 15, None) != 0
+        {
+            self.slide_timer.set(true);
+        }
+    }
+    unsafe fn slide_value(&self, slot: usize, target: f32, animate: bool) -> f32 {
+        let mut slots = self.slides.borrow_mut();
+        let now = std::time::Instant::now();
+        match slots[slot] {
+            Some(anim) if (anim.to - target).abs() < f32::EPSILON => anim.value(now).0,
+            Some(anim) if animate && IsWindowVisible(self.owner) != 0 => {
+                let (from, _) = anim.value(now);
+                slots[slot] = Some(SlideAnim {
+                    from,
+                    to: target,
+                    start: now,
+                });
+                drop(slots);
+                self.ensure_slide_timer();
+                from
+            }
+            _ => {
+                slots[slot] = Some(SlideAnim::done(target));
+                target
+            }
+        }
+    }
+    fn slide_active(&self, slot: usize) -> Option<f32> {
+        let anim = self.slides.borrow()[slot]?;
+        let (val, active) = anim.value(std::time::Instant::now());
+        active.then_some(val)
+    }
+    pub unsafe fn slide_to(&self, slot: usize, from: f32, to: f32) {
+        let now = std::time::Instant::now();
+        let current = self.slides.borrow()[slot].map_or(from, |a| a.value(now).0);
+        self.slides.borrow_mut()[slot] = Some(SlideAnim {
+            from: current,
+            to,
+            start: now,
+        });
+        self.ensure_slide_timer();
+    }
+    unsafe fn sync_shadow(&self) {
+        let c = self.colors.get();
+        let style = shadow::ShadowStyle {
+            dpi: self.fonts.borrow().dpi,
+            base: c.base,
+            rail: c.rail,
+            line: c.line,
+            light: c.light,
+            rtl: self.rtl,
+            draw_edge: !self.win11,
+        };
+        self.shadow.borrow_mut().sync(self.owner, style);
     }
     pub unsafe fn change(&self, hwnd: HWND, look: Appearance) {
         self.look.set(look);
@@ -226,11 +403,20 @@ impl Skin {
         if self.colors.replace(colors).light != colors.light {
             theme::titlebar_mode(hwnd, !colors.light);
         }
+        if IsWindowVisible(hwnd) != 0 {
+            self.sync_shadow();
+        }
     }
     pub unsafe fn rescale(&self, dpi: i32) -> Result<(), String> {
         if self.fonts.borrow().dpi != dpi {
             self.corners.replace(rounded::Corners::new(dpi)?);
             self.fonts.replace(Fonts::new(dpi)?);
+            if !self.win11 {
+                apply_round_region(self.owner, dpi);
+            }
+            if IsWindowVisible(self.owner) != 0 {
+                self.sync_shadow();
+            }
         }
         Ok(())
     }
@@ -262,9 +448,9 @@ impl Skin {
         if let Some(i) = item {
             canvas.button(i, self);
         } else if hwnd == self.pane.body {
-            canvas.card(hwnd, self.page.get(), self.pane.height.get());
+            canvas.card(hwnd, self.owner, self.page.get(), self);
         } else {
-            canvas.chrome(self.page.get(), self.pane.thumb());
+            canvas.chrome(self.page.get(), self.pane.thumb(), self);
         }
         RestoreDC(dc, saved);
     }
@@ -283,39 +469,153 @@ unsafe extern "system" fn subclass(
     }
     match msg {
         WM_COMMAND if hwnd == skin.pane.body => SendMessageW(skin.owner, msg, w, l),
-        WM_SIZE if hwnd == skin.owner && w != SIZE_MINIMIZED as usize => {
-            skin.pane.resize(skin.fonts.borrow().dpi);
+        WM_TIMER if hwnd == skin.owner && w == ANIMATE_SLIDE => {
+            let now = std::time::Instant::now();
+            let dpi = skin.fonts.borrow().dpi;
+            let mut client = RECT::default();
+            GetClientRect(skin.owner, &mut client);
+            let bounds = |[x, y, w, h]: [i32; 4]| {
+                let [mut sx, sy, sw, sh] = ui::scaled([x, y, w, h], dpi);
+                if skin.rtl {
+                    sx = client.right - sx - sw;
+                }
+                RECT {
+                    left: sx,
+                    top: sy,
+                    right: sx + sw,
+                    bottom: sy + sh,
+                }
+            };
+            let mut active = false;
+            for (slot, entry) in skin.slides.borrow().iter().enumerate() {
+                let Some(anim) = entry else { continue };
+                if !anim.value(now).1 {
+                    continue;
+                }
+                active = true;
+                match slot {
+                    0..=5 => {
+                        let child = GetDlgItem(skin.pane.body, (20 + slot) as _);
+                        if !child.is_null() {
+                            InvalidateRect(child, null_mut(), 0);
+                        }
+                    }
+                    6 => {
+                        let r = bounds([14, CARD_TOP, NAV_W - 28, Page::ALL.len() as i32 * 44]);
+                        RedrawWindow(skin.owner, &r, null_mut(), RDW_INVALIDATE | RDW_ALLCHILDREN);
+                    }
+                    _ => {
+                        let g = group_for(match slot {
+                            7 => 26,
+                            8 => 28,
+                            9 => MODE,
+                            _ => LANG,
+                        });
+                        let total = g.count as i32 * g.w + (g.count as i32 - 1) * SEGMENT_GAP;
+                        let r = bounds([EDGE - total, g.y, total, g.h]);
+                        RedrawWindow(
+                            skin.pane.body,
+                            &r,
+                            null_mut(),
+                            RDW_INVALIDATE | RDW_ALLCHILDREN,
+                        );
+                    }
+                }
+            }
+            if !active && skin.slide_timer.replace(false) {
+                KillTimer(hwnd, ANIMATE_SLIDE);
+            }
             0
         }
+        WM_SIZE if hwnd == skin.owner && w != SIZE_MINIMIZED as usize => {
+            let dpi = skin.fonts.borrow().dpi;
+            skin.pane.resize(dpi);
+            if !skin.win11 {
+                apply_round_region(hwnd, dpi);
+            }
+            if IsWindowVisible(hwnd) != 0 {
+                skin.sync_shadow();
+            }
+            0
+        }
+        WM_SHOWWINDOW if hwnd == skin.owner => {
+            if w != 0 {
+                skin.sync_shadow();
+                skin.shadow.borrow().show(true);
+                let now = std::time::Instant::now();
+                if skin
+                    .slides
+                    .borrow()
+                    .iter()
+                    .flatten()
+                    .any(|a| a.value(now).1)
+                    && !skin.slide_timer.get()
+                    && SetTimer(hwnd, ANIMATE_SLIDE, 15, None) != 0
+                {
+                    skin.slide_timer.set(true);
+                }
+            } else {
+                skin.shadow.borrow().show(false);
+            }
+            0
+        }
+        WM_WINDOWPOSCHANGED if hwnd == skin.owner && l != 0 => {
+            let wp = &*(l as *const WINDOWPOS);
+            if wp.flags & SWP_HIDEWINDOW != 0 {
+                skin.shadow.borrow().show(false);
+            } else if IsWindowVisible(hwnd) != 0 {
+                if wp.flags & SWP_NOSIZE == 0 {
+                    skin.sync_shadow();
+                } else {
+                    skin.shadow.borrow().move_behind(hwnd, wp.x, wp.y);
+                }
+                if wp.flags & SWP_SHOWWINDOW != 0 {
+                    skin.shadow.borrow().show(true);
+                }
+            }
+            DefSubclassProc(hwnd, msg, w, l)
+        }
+        WM_NCCALCSIZE if hwnd == skin.owner && w != 0 => 0,
         WM_GETMINMAXINFO if hwnd == skin.owner && l != 0 => {
             let dpi = ui::monitor(hwnd).map_or_else(|| skin.fonts.borrow().dpi, |(_, dpi)| dpi);
             let limits = &mut *(l as *mut MINMAXINFO);
-            let mut border = RECT::default();
-            AdjustWindowRectExForDpi(
-                &mut border,
-                GetWindowLongW(hwnd, GWL_STYLE) as _,
-                0,
-                0,
-                GetDpiForWindow(hwnd),
-            );
-            let width = SETTINGS_W * dpi / 96 + border.right - border.left;
-            let height = border.bottom - border.top;
+            let width = SETTINGS_W * dpi / 96;
             limits.ptMinTrackSize = POINT {
                 x: width,
-                y: ui::MIN_SETTINGS_H * dpi / 96 + height,
+                y: ui::MIN_SETTINGS_H * dpi / 96,
             };
             limits.ptMaxTrackSize = POINT {
                 x: width,
-                y: SETTINGS_H * dpi / 96 + height,
+                y: SETTINGS_H * dpi / 96,
             };
             0
         }
-        WM_NCHITTEST if hwnd == skin.owner => match DefSubclassProc(hwnd, msg, w, l) as u32 {
-            HTLEFT | HTRIGHT => HTBORDER as _,
-            HTTOPLEFT | HTTOPRIGHT => HTTOP as _,
-            HTBOTTOMLEFT | HTBOTTOMRIGHT => HTBOTTOM as _,
-            result => result as i32 as isize,
-        },
+        WM_NCHITTEST if hwnd == skin.owner => {
+            let mut pt = POINT {
+                x: l as i16 as i32,
+                y: (l >> 16) as i16 as i32,
+            };
+            ScreenToClient(hwnd, &mut pt);
+            let mut client = RECT::default();
+            GetClientRect(hwnd, &mut client);
+            let dpi = skin.fonts.borrow().dpi;
+            let edge = 6 * dpi / 96;
+            if pt.y < edge {
+                HTTOP as _
+            } else if pt.y >= client.bottom - edge {
+                HTBOTTOM as _
+            } else if pt.y < CARD_TOP * dpi / 96
+                || if skin.rtl {
+                    pt.x > client.right - NAV_W * dpi / 96
+                } else {
+                    pt.x < NAV_W * dpi / 96
+                }
+            {
+                HTCAPTION as _
+            } else {
+                HTCLIENT as _
+            }
+        }
         WM_ERASEBKGND => 1,
         WM_PAINT => {
             let mut ps = PAINTSTRUCT::default();
@@ -339,9 +639,13 @@ unsafe extern "system" fn subclass(
         WM_CTLCOLORSTATIC | WM_CTLCOLOREDIT | WM_CTLCOLORLISTBOX | WM_CTLCOLORBTN => {
             let dc = w as HDC;
             let c = skin.colors.get();
+            if GetDlgCtrlID(l as _) == 56 {
+                SetBkMode(dc, TRANSPARENT as _);
+                SetTextColor(dc, c.warning);
+                return GetStockObject(HOLLOW_BRUSH) as _;
+            }
             let (bg, ink) = match GetDlgCtrlID(l as _) {
                 43 => (c.card, c.muted),
-                56 => (c.base, c.warning),
                 _ => (c.field, c.ink),
             };
             SetBkColor(dc, bg);
@@ -391,6 +695,53 @@ impl Canvas<'_> {
     unsafe fn fill(&self, rect: RECT, color: u32) {
         SetDCBrushColor(self.dc, color);
         FillRect(self.dc, &rect, GetStockObject(DC_BRUSH));
+    }
+    unsafe fn glassy(&self, rect: RECT, base: u32, top_y: i32, bottom_y: i32) {
+        let opposite = if self.colors.light {
+            rgb(0x000000)
+        } else {
+            rgb(0xFFFFFF)
+        };
+        let sheen = blend(base, opposite, 4);
+        let (top_color, bottom_color) = if self.colors.light {
+            (base, sheen)
+        } else {
+            (sheen, base)
+        };
+        let span = (bottom_y - top_y).max(1);
+        let at = |y: i32| {
+            let pct = ((y - top_y).clamp(0, span) * 100 / span) as u32;
+            blend(top_color, bottom_color, pct)
+        };
+        let c0 = at(rect.top);
+        let c1 = at(rect.bottom);
+        let vertex = |x: i32, y: i32, color: u32| TRIVERTEX {
+            x,
+            y,
+            Red: ((color & 255) as u16) << 8,
+            Green: (((color >> 8) & 255) as u16) << 8,
+            Blue: (((color >> 16) & 255) as u16) << 8,
+            Alpha: 0,
+        };
+        let mut vertices = [
+            vertex(rect.left, rect.top, c0),
+            vertex(rect.right, rect.bottom, c1),
+        ];
+        let mut mesh = GRADIENT_RECT {
+            UpperLeft: 0,
+            LowerRight: 1,
+        };
+        if GdiGradientFill(
+            self.dc,
+            vertices.as_mut_ptr(),
+            2,
+            (&raw mut mesh).cast(),
+            1,
+            GRADIENT_FILL_RECT_V,
+        ) == 0
+        {
+            self.fill(rect, base);
+        }
     }
     unsafe fn round(&self, rect: RECT, radius: i32, fill: u32, edge: u32) {
         self.corners
@@ -449,24 +800,24 @@ impl Canvas<'_> {
             DT_LEFT,
         );
     }
-    unsafe fn track(&self, y: i32, w: i32, h: i32) {
-        let c = self.colors;
-        self.round(
-            self.bounds([EDGE - w - 8, y - 4, w + 8, h + 8]),
-            (h + 8) / 2,
-            c.field,
-            c.field,
-        );
-    }
-    unsafe fn chrome(&self, page: Page, thumb: Option<RECT>) {
+    unsafe fn chrome(&self, page: Page, thumb: Option<RECT>, skin: &Skin) {
         let c = self.colors;
         let f = self.fonts;
-        self.fill(self.rect, c.base);
-        self.fill(self.bounds([0, 0, NAV_W, SETTINGS_H]), c.rail);
+        self.glassy(self.rect, c.base, 0, self.rect.bottom);
+        self.glassy(
+            self.bounds([0, 0, NAV_W, SETTINGS_H]),
+            c.rail,
+            0,
+            self.rect.bottom,
+        );
         self.fill(self.bounds([NAV_W - 1, 0, 1, SETTINGS_H]), c.line);
-        self.logo(26, 24);
-        let mut version = self.bounds([30, 0, 140, 36]);
-        version.top = self.rect.bottom - self.px(60);
+        if let Some(pos) = skin.slide_active(6) {
+            let y = (CARD_TOP as f32 + pos * 44.0 + 0.5) as i32;
+            self.round(self.bounds([14, y, NAV_W - 28, 38]), 10, c.tint, c.tint);
+        }
+        self.logo(24, 22);
+        let mut version = self.bounds([28, 0, 140, 36]);
+        version.top = self.rect.bottom - self.px(56);
         version.bottom += version.top;
         self.text(
             concat!("v", env!("CARGO_PKG_VERSION")),
@@ -478,7 +829,7 @@ impl Canvas<'_> {
         let heading = page.title();
         self.text(
             heading,
-            self.bounds([CONTENT, 16, 320, 48]),
+            self.bounds([CONTENT, 16, 300, 48]),
             &f.heading,
             c.ink,
             DT_LEFT,
@@ -488,50 +839,67 @@ impl Canvas<'_> {
             self.round(thumb, 4, color, color);
         }
     }
-    unsafe fn card(&self, hwnd: HWND, page: Page, h: i32) {
+    unsafe fn pill(&self, y: i32, h: i32) {
+        let c = self.colors;
+        self.round(
+            self.bounds([CONTENT, y, END - CONTENT, h]),
+            10,
+            c.card,
+            c.card,
+        );
+    }
+    unsafe fn slide_pill(&self, g: Group, skin: &Skin) {
+        let Some(pos) = skin.slide_active(g.slot) else {
+            return;
+        };
+        let c = self.colors;
+        let x0 = EDGE - g.count as i32 * g.w - (g.count as i32 - 1) * SEGMENT_GAP;
+        let x = x0 + (pos * (g.w + SEGMENT_GAP) as f32 + 0.5) as i32;
+        let fill = c.primary(false, false);
+        self.round(self.bounds([x, g.y, g.w, g.h]), 8, fill, fill);
+    }
+    unsafe fn card(&self, hwnd: HWND, owner: HWND, page: Page, skin: &Skin) {
         let c = self.colors;
         let f = self.fonts;
-        self.fill(self.rect, c.base);
-        self.round(
-            self.bounds([CONTENT, CARD_TOP, END - CONTENT, h]),
-            16,
-            c.card,
-            c.line,
-        );
+        let mut owner_rect = RECT::default();
+        GetClientRect(owner, &mut owner_rect);
+        let mut pos = RECT::default();
+        GetClientRect(hwnd, &mut pos);
+        MapWindowPoints(hwnd, owner, (&raw mut pos).cast(), 2);
+        self.glassy(self.rect, c.base, -pos.top, owner_rect.bottom - pos.top);
         match page {
             Page::General => {
-                self.label(tr!(Language), [INSET, 100, 146, 40]);
+                self.pill(80, 56);
+                self.label(tr!(Language), [INSET, 80, 146, 56]);
                 if i18n::LANGUAGES.len() <= 4 {
-                    self.track(104, LANG_W * i18n::LANGUAGES.len() as i32, 32);
+                    self.slide_pill(group_for(LANG), skin);
                 }
-                self.line(160);
-                self.label(tr!(Folder), [INSET, 176, 260, 32]);
-                self.line(272);
-                self.label(tr!(Template), [INSET, 286, 220, 30]);
+                self.pill(144, 98);
+                self.label(tr!(Folder), [INSET, 156, 260, 32]);
+                self.pill(250, 138);
+                self.label(tr!(Template), [INSET, 262, 220, 30]);
                 for (i, y) in INPUT_Y.into_iter().enumerate() {
                     let active = GetFocus() == GetDlgItem(hwnd, 11 + i as i32);
                     self.round(
-                        self.bounds([INSET, y, EDGE - INSET, 37]),
+                        self.bounds([INSET, y, EDGE - INSET, 36]),
                         8,
                         c.field,
-                        if active { c.accent } else { c.border },
+                        if active { c.accent } else { c.field },
                     );
                 }
                 self.text(
                     tr!(FilenameExample),
-                    self.bounds([INSET, 376, 74, 26]),
+                    self.bounds([INSET, 348, 74, 26]),
                     &f.small,
                     c.muted,
                     DT_LEFT,
                 );
             }
             Page::Capture => {
-                for i in 1..7 {
-                    self.line(CARD_TOP + i * SWITCH_ROW);
-                }
+                self.pill(CODEC_Y - 7, 46);
                 self.label(tr!(Codec), [INSET, CODEC_Y, 230, 32]);
                 if record::hevc_available() {
-                    self.track(CODEC_Y, OPTION_W * 2, 32);
+                    self.slide_pill(group_for(26), skin);
                 } else {
                     self.text(
                         "H.264",
@@ -541,8 +909,9 @@ impl Canvas<'_> {
                         DT_RIGHT,
                     );
                 }
+                self.pill(FPS_Y - 7, 46);
                 self.label(tr!(Rate), [INSET, FPS_Y, 230, 32]);
-                self.track(FPS_Y, OPTION_W * 2, 32);
+                self.slide_pill(group_for(28), skin);
             }
             Page::Shortcuts => {
                 for (i, name) in [
@@ -556,25 +925,27 @@ impl Canvas<'_> {
                 .enumerate()
                 {
                     let y = CARD_TOP + i as i32 * ROW;
-                    if i > 0 {
-                        self.line(y);
-                    }
-                    self.label(name, [INSET, y, 260, ROW]);
+                    self.pill(y, 58);
+                    self.label(name, [INSET, y, 260, 58]);
                 }
             }
             Page::Appearance => {
-                self.label(tr!(Theme), [INSET, 105, 186, 40]);
-                self.track(108, MODE_W * 3, 34);
-                self.line(170);
-                self.label(tr!(Accent), [INSET, 195, 196, 40]);
+                self.pill(80, 64);
+                self.label(tr!(Theme), [INSET, 80, 186, 64]);
+                self.slide_pill(group_for(MODE), skin);
+                self.pill(152, 72);
+                self.label(tr!(Accent), [INSET, 152, 196, 72]);
             }
             Page::Privacy => {
+                self.pill(CARD_TOP + 62, 156);
                 for (i, note) in [tr!(HistoryNote), tr!(CloudNote), tr!(WindowNote)]
                     .into_iter()
                     .enumerate()
                 {
-                    let y = CARD_TOP + 56 + i as i32 * 52;
-                    self.line(y);
+                    let y = CARD_TOP + 62 + i as i32 * 52;
+                    if i > 0 {
+                        self.line(y);
+                    }
                     self.text(
                         note,
                         self.bounds([INSET, y, EDGE - INSET, 52]),
@@ -585,7 +956,8 @@ impl Canvas<'_> {
                 }
             }
             Page::About => {
-                self.logo(INSET, 110);
+                self.pill(80, 64);
+                self.logo(INSET, 96);
                 for (i, (key, value)) in [
                     (tr!(Version), env!("CARGO_PKG_VERSION")),
                     (tr!(Developer), "uqruu8"),
@@ -595,12 +967,12 @@ impl Canvas<'_> {
                 .into_iter()
                 .enumerate()
                 {
-                    let y = 172 + i as i32 * 62;
-                    self.line(y);
-                    self.label(key, [INSET, y, 170, 62]);
+                    let y = 152 + i as i32 * 58;
+                    self.pill(y, 50);
+                    self.label(key, [INSET, y, 170, 50]);
                     self.text(
                         value,
-                        self.bounds([EDGE - 282, y, 282, 62]),
+                        self.bounds([EDGE - 282, y, 282, 50]),
                         &f.regular,
                         c.muted,
                         DT_RIGHT,
@@ -627,25 +999,21 @@ impl Canvas<'_> {
         let label = String::from_utf16_lossy(&buf[..n as usize]);
         let bg = match id {
             60..=65 => c.rail,
-            APPLY | CANCEL | RESET | RESET_LOOK => c.base,
+            20..=25 | APPLY | CANCEL | CLOSE | RESET | RESET_LOOK => c.base,
             _ => c.card,
         };
-        self.fill(self.rect, bg);
-        if matches!(id, 26..=29 | 70..=72 | 80..=83) {
-            let (first, count, width) = if id < MODE {
-                (id & !1, 2, OPTION_W)
-            } else if id >= LANG {
-                (LANG, i18n::LANGUAGES.len(), LANG_W)
-            } else {
-                (MODE, Appearance::SCHEMES.len(), MODE_W)
-            };
-            let x = -SEGMENT_PAD - (id - first) as i32 * width;
-            self.round(
-                self.bounds([x, -4, width * count as i32 + 8, h + 8]),
-                (h + 8) / 2,
-                c.field,
-                c.field,
-            );
+        if matches!(
+            id,
+            60..=65 | 20..=25 | APPLY | CANCEL | CLOSE | RESET | RESET_LOOK
+        ) {
+            let mut owner_rect = RECT::default();
+            GetClientRect(skin.owner, &mut owner_rect);
+            let mut pos = RECT::default();
+            GetClientRect(item.hwndItem, &mut pos);
+            MapWindowPoints(item.hwndItem, skin.owner, (&raw mut pos).cast(), 2);
+            self.glassy(self.rect, bg, -pos.top, owner_rect.bottom - pos.top);
+        } else {
+            self.fill(self.rect, bg);
         }
         let state = |normal| {
             if down {
@@ -658,30 +1026,61 @@ impl Canvas<'_> {
         };
         let border = |fill| if focus { c.accent } else { fill };
         match id {
+            CLOSE => {
+                self.text(
+                    "\u{e8bb}",
+                    self.rect,
+                    &f.icon,
+                    if down {
+                        c.accent
+                    } else if hover || focus {
+                        c.ink
+                    } else {
+                        c.muted
+                    },
+                    DT_CENTER,
+                );
+            }
             60..=65 => {
                 let i = id - NAV;
                 let active = skin.page.get().tab() == id;
-                let fill = if active && !down {
-                    if hover {
+                let pos = skin.slide_value(6, skin.page.get() as usize as f32, false);
+                let dy = (pos - i as f32) * 44.0;
+                let cov = (1.0 - dy.abs() / h as f32).clamp(0.0, 1.0);
+                if (hover || down || focus) && cov < 0.99 {
+                    let fill = state(bg);
+                    self.round(self.rect, 10, fill, border(fill));
+                }
+                if cov > 0.0 {
+                    let fill = if active && hover && !down {
                         blend(c.tint, c.accent, 9)
                     } else {
                         c.tint
-                    }
-                } else {
-                    state(bg)
-                };
-                self.round(self.rect, 10, fill, border(fill));
-                let ink = if active {
-                    c.accent
-                } else if hover || focus {
+                    };
+                    self.round(
+                        self.bounds([0, dy.round() as i32, w, h]),
+                        10,
+                        fill,
+                        if active { border(fill) } else { fill },
+                    );
+                }
+                let pct = (cov * 100.0 + 0.5) as u32;
+                let ink = if hover || focus {
                     c.ink
                 } else {
-                    c.muted
+                    blend(c.muted, c.ink, pct)
                 };
+                let icon_ink = blend(ink, c.accent, pct);
                 let icon = [
                     "\u{e713}", "\u{e722}", "\u{e765}", "\u{e790}", "\u{e72e}", "\u{e946}",
                 ][i];
-                self.text(icon, self.bounds([12, 0, 26, h]), &f.icon, ink, DT_CENTER);
+                self.text(
+                    icon,
+                    self.bounds([12, 0, 26, h]),
+                    &f.icon,
+                    icon_ink,
+                    DT_CENTER,
+                );
                 self.text(
                     &label,
                     self.bounds([47, 0, w - 60, h]),
@@ -699,21 +1098,19 @@ impl Canvas<'_> {
                 }
             }
             20..=25 => {
+                let p = skin.slide_value(id - 20, if selected { 1.0 } else { 0.0 }, true);
+                let pct = (p * 100.0 + 0.5) as u32;
                 let fill = if down {
-                    blend(bg, c.accent, 13)
+                    blend(c.card, c.accent, 10)
                 } else if hover {
-                    blend(bg, c.accent, 7)
+                    blend(c.card, c.ink, 5)
                 } else {
-                    bg
+                    c.card
                 };
                 self.round(self.rect, 10, fill, border(fill));
-                self.label(&label, [12, 0, w - 90, h]);
-                let track = if selected {
-                    c.primary(hover, down)
-                } else {
-                    c.off
-                };
-                let x = w - 56;
+                self.label(&label, [24, 0, w - 102, h]);
+                let track = blend(c.off, c.primary(hover, down), pct);
+                let x = w - 68;
                 let y = (h - 24) / 2;
                 self.round(self.bounds([x, y, 44, 24]), 12, track, track);
                 let size = if down {
@@ -723,8 +1120,8 @@ impl Canvas<'_> {
                 } else {
                     18
                 };
-                let x = x + if selected { 32 } else { 12 };
-                let thumb = if selected { c.on_accent } else { rgb(0xFFFFFF) };
+                let x = x + 12 + (20.0 * p + 0.5) as i32;
+                let thumb = blend(rgb(0xFFFFFF), c.on_accent, pct);
                 self.round(
                     self.bounds([x - size / 2, y + 12 - size / 2, size, size]),
                     size / 2,
@@ -733,35 +1130,33 @@ impl Canvas<'_> {
                 );
             }
             26..=29 | 70..=72 | 80..=83 => {
-                let active = if !(MODE..LANG).contains(&id) {
-                    selected
+                let g = group_for(id);
+                let idx = id - g.first;
+                let target = if (MODE..LANG).contains(&id) {
+                    skin.look.get().scheme as usize
                 } else {
-                    skin.look.get().scheme as usize == id - MODE
+                    let parent = GetParent(item.hwndItem);
+                    (0..g.count)
+                        .find(|&j| theme::selected(GetDlgItem(parent, (g.first + j) as _)))
+                        .unwrap_or(idx)
                 };
-                let fill = if active {
-                    c.primary(hover, down)
-                } else {
-                    state(bg)
-                };
-                self.round(
-                    self.rect,
-                    h / 2,
-                    fill,
-                    if focus && active { c.ink } else { border(fill) },
-                );
-                self.text(
-                    &label,
-                    self.rect,
-                    &f.medium,
-                    if active {
-                        c.on_accent
-                    } else if hover {
-                        c.ink
-                    } else {
-                        c.muted
-                    },
-                    DT_CENTER,
-                );
+                let active = idx == target;
+                let pos = skin.slide_value(g.slot, target as f32, true);
+                let dx = (pos - idx as f32) * (g.w + SEGMENT_GAP) as f32;
+                let cov = (1.0 - dx.abs() / g.w as f32).clamp(0.0, 1.0);
+                let base_fill = state(c.button);
+                self.round(self.rect, 8, base_fill, border(base_fill));
+                if cov > 0.0 {
+                    let fill = c.primary(hover, down);
+                    self.round(
+                        self.bounds([dx.round() as i32, 0, g.w, g.h]),
+                        8,
+                        fill,
+                        if focus && active { c.ink } else { fill },
+                    );
+                }
+                let text_ink = blend(c.ink, c.on_accent, (cov * 100.0 + 0.5) as u32);
+                self.text(&label, self.rect, &f.medium, text_ink, DT_CENTER);
             }
             74..=79 => {
                 let value = Appearance::ACCENTS[id - COLOR];
@@ -797,9 +1192,9 @@ impl Canvas<'_> {
                 } else if selected || focus {
                     c.accent
                 } else {
-                    c.border
+                    fill
                 };
-                self.round(self.rect, h / 2, fill, edge);
+                self.round(self.rect, 8, fill, edge);
                 if unavailable {
                     let badge = self.bounds([10, h / 2 - 9, 18, 18]);
                     self.round(badge, 9, c.warning, c.warning);
@@ -836,7 +1231,7 @@ impl Canvas<'_> {
                 };
                 self.round(
                     self.rect,
-                    if chip { 15 } else { 9 },
+                    8,
                     fill,
                     if primary && focus {
                         c.ink

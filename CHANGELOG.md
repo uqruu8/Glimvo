@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.7.0 - 2026-12-26
+
+- Redesign Settings as a frameless rounded window with a glassy backdrop gradient, soft layered shadow, clean pill rows, and balanced button spacing.
+- Add lightweight on-demand sliding animations for sidebar tabs, toggles, language pills, and segmented option selectors without idle CPU usage.
+- Unify Toast, Pin, Editor, and capture HUD styling with the updated neutral theme, rounded corners, and clean controls without system border outlines.
+
 ## 1.6.0 - 2026-12-22
 
 - Keep tools beside the image in larger windows and above it in smaller ones. The toolbar follows the interface language.

@@ -146,7 +146,7 @@ impl Pane {
             flags,
         );
         let y = client.bottom - self.px(60);
-        for (id, x, w) in [(CANCEL, END - 224, 104), (APPLY, END - 110, 110)] {
+        for (id, x, w) in [(CANCEL, END - 226, 104), (APPLY, END - 110, 110)] {
             let x = if self.rtl { SETTINGS_W - x - w } else { x };
             SetWindowPos(
                 GetDlgItem(self.owner, id as _),

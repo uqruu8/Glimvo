@@ -43,7 +43,7 @@ impl Toast {
         let work = info.rcWork;
         let hwnd = window(
             tr!(IdleTip),
-            WS_POPUP | WS_BORDER,
+            WS_POPUP | WS_CLIPCHILDREN,
             WS_EX_NOACTIVATE | WS_EX_TOPMOST | WS_EX_TOOLWINDOW,
             Area {
                 x: work.left,
@@ -56,6 +56,7 @@ impl Toast {
         let w = 292 * dpi / 96;
         let h = 144 * dpi / 96;
         MoveWindow(hwnd, work.right - w - 16, work.bottom - h - 16, w, h, 0);
+        theme::round_window(hwnd, 10);
         let mut r = RECT::default();
         GetClientRect(hwnd, &mut r);
         let t = Self {
@@ -159,7 +160,23 @@ impl Toast {
             SRCCOPY,
         );
         let old = SelectObject(dc, self.font);
+        SelectObject(dc, GetStockObject(DC_BRUSH));
+        SelectObject(dc, GetStockObject(DC_PEN));
+        SetDCBrushColor(dc, theme::rgb(0x26262C));
+        FillRect(
+            dc,
+            &RECT {
+                left: 0,
+                top,
+                right: self.w,
+                bottom: top + 1,
+            },
+            GetStockObject(DC_BRUSH),
+        );
         SetBkMode(dc, TRANSPARENT as _);
+        let pad_x = (self.w / 72).max(3);
+        let pad_y = (self.bar / 7).max(4);
+        let radius = (self.bar / 3).max(8);
         for (i, label) in [tr!(Copy), tr!(Edit), tr!(Pin), tr!(OpenDir)]
             .iter()
             .enumerate()
@@ -167,20 +184,19 @@ impl Toast {
             let x = self.index(i) as i32;
             let active = self.selected == Some(i);
             let mut r = RECT {
-                left: x * self.w / 4,
-                top,
-                right: (x + 1) * self.w / 4,
-                bottom: self.h,
+                left: x * self.w / 4 + pad_x,
+                top: top + pad_y,
+                right: (x + 1) * self.w / 4 - pad_x,
+                bottom: self.h - pad_y + 1,
             };
-            SetDCBrushColor(
-                dc,
-                if active {
-                    theme::ACCENT
-                } else {
-                    theme::SURFACE
-                },
-            );
-            FillRect(dc, &r, GetStockObject(DC_BRUSH));
+            let bg = if active {
+                theme::ACCENT
+            } else {
+                theme::SURFACE
+            };
+            SetDCBrushColor(dc, bg);
+            SetDCPenColor(dc, bg);
+            RoundRect(dc, r.left, r.top, r.right, r.bottom, radius, radius);
             SetTextColor(dc, if active { theme::BASE } else { theme::INK });
             DrawTextW(
                 dc,

@@ -6,6 +6,7 @@ pub(super) mod toast;
 use super::*;
 pub const APPLY: usize = 101;
 pub const CANCEL: usize = 102;
+pub const CLOSE: usize = 103;
 pub const FIRST: usize = 50;
 pub const RESET: usize = 55;
 pub const BROWSE: usize = 32;
@@ -70,14 +71,16 @@ impl Panel {
         let style = if editor {
             WS_OVERLAPPEDWINDOW
         } else {
-            WS_CAPTION | WS_SYSMENU | WS_THICKFRAME
+            WS_POPUP | WS_CLIPCHILDREN
         };
         let mut bounds = RECT {
             right: w * dpi / 96,
             bottom: h * dpi / 96,
             ..Default::default()
         };
-        AdjustWindowRectExForDpi(&mut bounds, style, 0, 0, dpi as _);
+        if editor {
+            AdjustWindowRectExForDpi(&mut bounds, style, 0, 0, dpi as _);
+        }
         let width = (bounds.right - bounds.left).min(work.right - work.left);
         let height = (bounds.bottom - bounds.top).min(work.bottom - work.top);
         let hwnd = window(
@@ -171,13 +174,15 @@ impl Panel {
                 / 96,
             ..Default::default()
         };
-        AdjustWindowRectExForDpi(
-            &mut bounds,
-            GetWindowLongW(self.hwnd, GWL_STYLE) as _,
-            0,
-            0,
-            GetDpiForWindow(self.hwnd),
-        );
+        if editor {
+            AdjustWindowRectExForDpi(
+                &mut bounds,
+                GetWindowLongW(self.hwnd, GWL_STYLE) as _,
+                0,
+                0,
+                GetDpiForWindow(self.hwnd),
+            );
+        }
         let width = (bounds.right - bounds.left).min(w);
         let height = (bounds.bottom - bounds.top).min(h);
         self.rescale(dpi)?;
@@ -292,7 +297,14 @@ impl Panel {
         String::from_utf16_lossy(&data[..n as usize])
     }
     pub unsafe fn set(&self, id: usize, text: &str) {
-        SetWindowTextW(self.item(id), wide(text).as_ptr());
+        let h = self.item(id);
+        SetWindowTextW(h, wide(text).as_ptr());
+        if id == 56 && !h.is_null() {
+            let mut r = RECT::default();
+            GetClientRect(h, &mut r);
+            MapWindowPoints(h, self.hwnd, (&raw mut r).cast(), 2);
+            InvalidateRect(self.hwnd, &r, 0);
+        }
     }
     pub unsafe fn show_controls(&self, visible: impl Fn(usize) -> bool) -> i32 {
         let mut bottom = 0;

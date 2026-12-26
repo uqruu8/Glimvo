@@ -1,6 +1,6 @@
 use super::*;
 use std::cell::{Cell, RefCell};
-use ui::{APPLY, BROWSE, CANCEL, CHIPS, FIRST, OPEN, Panel, RESET, SETTINGS_H, SETTINGS_W};
+use ui::{APPLY, BROWSE, CANCEL, CHIPS, CLOSE, FIRST, OPEN, Panel, RESET, SETTINGS_H, SETTINGS_W};
 
 use windows_sys::Win32::System::SystemServices::{SS_CENTERIMAGE, SS_ENDELLIPSIS, SS_NOPREFIX};
 
@@ -8,6 +8,7 @@ mod paint;
 mod pane;
 mod preferences;
 mod rounded;
+mod shadow;
 
 pub const NAV: usize = 60;
 pub const MODE: usize = 70;
@@ -20,16 +21,16 @@ const INSET: i32 = CONTENT + 24;
 const EDGE: i32 = END - 24;
 const CARD_TOP: i32 = 80;
 const CARD_H: i32 = 340;
-const ROW: i32 = CARD_H / 5;
-const SWITCH_ROW: i32 = CARD_H / 7;
+const ROW: i32 = 66;
+const SWITCH_ROW: i32 = 48;
 const OPTION_W: i32 = 104;
-const CODEC_Y: i32 = CARD_TOP + 5 * SWITCH_ROW + (SWITCH_ROW - 32) / 2;
-const FPS_Y: i32 = CODEC_Y + SWITCH_ROW;
+const CODEC_Y: i32 = CARD_TOP + 5 * SWITCH_ROW + 7;
+const FPS_Y: i32 = CODEC_Y + 52;
 const NAV_W: i32 = 194;
-const INPUT_Y: [i32; 2] = [220, 328];
-const LANG_W: i32 = 84;
-const MODE_W: i32 = 96;
-const SEGMENT_PAD: i32 = 4;
+const INPUT_Y: [i32; 2] = [196, 302];
+const LANG_W: i32 = 88;
+const MODE_W: i32 = 92;
+const SEGMENT_GAP: i32 = 8;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Page {
@@ -64,7 +65,7 @@ impl Page {
     }
     fn shows(self, id: usize) -> bool {
         match id {
-            60..=65 | APPLY | CANCEL => true,
+            60..=65 | APPLY | CANCEL | CLOSE => true,
             11 | 12 | 31..=33 | 40..=43 | 80..=83 => self == Self::General,
             20..=23 | 25 | 28..=29 => self == Self::Capture,
             24 => self == Self::Privacy,
@@ -110,18 +111,19 @@ impl Settings {
             p.button(
                 tab.title(),
                 tab.tab(),
-                [14, CARD_TOP + i as i32 * 42, NAV_W - 28, 40],
+                [14, CARD_TOP + i as i32 * 44, NAV_W - 28, 38],
             )?;
         }
-        p.button(tr!(ResetKeys), RESET, [END - 172, 24, 172, 34])?;
+        p.button("", CLOSE, [END - 32, 22, 32, 32])?;
+        p.button(tr!(ResetKeys), RESET, [END - 216, 22, 172, 32])?;
         p.control(
             "STATIC",
             "",
             56,
             SS_CENTERIMAGE as _,
-            [359, 24, END - 541, 34],
+            [359, 22, END - 585, 32],
         )?;
-        p.button(tr!(RestoreLook), RESET_LOOK, [END - 166, 24, 166, 34])?;
+        p.button(tr!(RestoreLook), RESET_LOOK, [END - 210, 22, 166, 32])?;
         p.host.set(p.skin.pane.body);
         p.general(c)?;
         for (i, (id, title, on)) in [
@@ -137,20 +139,11 @@ impl Settings {
             p.button(
                 title,
                 id,
-                [
-                    CONTENT + 12,
-                    CARD_TOP + i as i32 * SWITCH_ROW + 3,
-                    END - CONTENT - 24,
-                    SWITCH_ROW - 6,
-                ],
+                [CONTENT, CARD_TOP + i as i32 * SWITCH_ROW, END - CONTENT, 42],
             )?;
             theme::mark(p.item(id), on);
         }
-        p.button(
-            tr!(History),
-            24,
-            [CONTENT + 12, CARD_TOP + 4, END - CONTENT - 24, 48],
-        )?;
+        p.button(tr!(History), 24, [CONTENT, CARD_TOP, END - CONTENT, 52])?;
         theme::mark(p.item(24), c.history);
         for (id, y, labels, second) in [
             (26, CODEC_Y, ["H.264", "HEVC"], c.hevc),
@@ -161,7 +154,7 @@ impl Settings {
                     label,
                     id + i,
                     [
-                        EDGE - SEGMENT_PAD - (2 - i as i32) * OPTION_W,
+                        EDGE - (2 - i as i32) * OPTION_W - (1 - i as i32) * SEGMENT_GAP,
                         y,
                         OPTION_W,
                         32,
@@ -174,7 +167,7 @@ impl Settings {
             p.button(
                 "",
                 FIRST + i,
-                [EDGE - 194, CARD_TOP + i as i32 * ROW + 16, 194, 36],
+                [EDGE - 194, CARD_TOP + i as i32 * ROW + 11, 194, 36],
             )?;
         }
         p.set_keys(&c.keys, 0);
@@ -183,8 +176,8 @@ impl Settings {
                 label,
                 MODE + i,
                 [
-                    EDGE - SEGMENT_PAD - (3 - i as i32) * MODE_W,
-                    108,
+                    EDGE - (3 - i as i32) * MODE_W - (2 - i as i32) * SEGMENT_GAP,
+                    95,
                     MODE_W,
                     34,
                 ],
@@ -202,11 +195,11 @@ impl Settings {
             p.button(
                 label,
                 COLOR + i,
-                [EDGE - 4 - (accents.len() - i) as i32 * 46, 194, 46, 42],
+                [EDGE - 4 - (accents.len() - i) as i32 * 46, 167, 46, 42],
             )?;
         }
         p.host.set(p.hwnd);
-        p.button(tr!(Cancel), CANCEL, [END - 224, 444, 104, 36])?;
+        p.button(tr!(Cancel), CANCEL, [END - 226, 444, 104, 36])?;
         p.button(tr!(Apply), APPLY, [END - 110, 444, 110, 36])?;
         p.switch(Page::General);
         Ok(p)
@@ -219,8 +212,8 @@ impl Settings {
                     lang.name,
                     LANG + i,
                     [
-                        EDGE - SEGMENT_PAD - (count - i) as i32 * LANG_W,
-                        104,
+                        EDGE - (count - i) as i32 * LANG_W - (count - 1 - i) as i32 * SEGMENT_GAP,
+                        92,
                         LANG_W,
                         32,
                     ],
@@ -233,22 +226,22 @@ impl Settings {
                 "",
                 31,
                 CBS_DROPDOWNLIST as u32 | WS_VSCROLL,
-                [EDGE - 200, 106, 200, 175],
+                [EDGE - 200, 94, 200, 175],
             )?;
             for lang in i18n::LANGUAGES {
                 SendMessageW(list, CB_ADDSTRING, 0, wide(lang.name).as_ptr() as _);
             }
             SendMessageW(list, CB_SETCURSEL, self.language, 0);
         }
-        self.button(tr!(Browse), BROWSE, [EDGE - 178, 176, 102, 32])?;
-        self.button(tr!(OpenDir), OPEN, [EDGE - 68, 176, 68, 32])?;
+        self.button(tr!(Browse), BROWSE, [EDGE - 180, 156, 102, 32])?;
+        self.button(tr!(OpenDir), OPEN, [EDGE - 68, 156, 68, 32])?;
         let field = |id: usize, value: &str| {
             self.control(
                 "EDIT",
                 value,
                 id,
                 ES_AUTOHSCROLL as _,
-                [INSET + 12, INPUT_Y[id - 11] + 8, EDGE - INSET - 24, 21],
+                [INSET + 12, INPUT_Y[id - 11] + 7, EDGE - INSET - 24, 21],
             )
         };
         field(11, &c.dir.to_string_lossy())?;
@@ -260,14 +253,14 @@ impl Settings {
             -1,
         );
         for (i, name) in CHIPS.iter().enumerate() {
-            self.button(name, 40 + i, [EDGE - 226 + i as i32 * 78, 286, 70, 30])?;
+            self.button(name, 40 + i, [EDGE - 226 + i as i32 * 78, 262, 70, 30])?;
         }
         self.control(
             "STATIC",
             "",
             43,
             (SS_ENDELLIPSIS | SS_CENTERIMAGE | SS_NOPREFIX) as _,
-            [INSET + 78, 376, EDGE - INSET - 78, 26],
+            [INSET + 78, 348, EDGE - INSET - 78, 26],
         )?;
         self.refresh_preview();
         Ok(())
@@ -276,11 +269,16 @@ impl Settings {
         self.skin.page.get()
     }
     pub unsafe fn switch(&self, page: Page) {
+        let old = self.skin.page.get();
         let visible = IsWindowVisible(self.hwnd) != 0;
         if visible {
             SendMessageW(self.hwnd, WM_SETREDRAW, 0, 0);
         }
         self.skin.page.set(page);
+        if visible && old != page {
+            self.skin
+                .slide_to(6, old as usize as f32, page as usize as f32);
+        }
         let bottom = self.show_controls(|id| page.shows(id));
         let height = match page {
             Page::Appearance => 180,
@@ -294,6 +292,12 @@ impl Settings {
             SendMessageW(self.hwnd, WM_SETREDRAW, 1, 0);
         }
         self.redraw();
+    }
+    pub unsafe fn animate_language(&self, old_language: usize) {
+        if !cfg!(test) && old_language != self.language && i18n::LANGUAGES.len() <= 4 {
+            self.skin
+                .slide_to(10, old_language as f32, self.language as f32);
+        }
     }
     pub unsafe fn refresh_codecs(&self) {
         if self.page() == Page::Capture {

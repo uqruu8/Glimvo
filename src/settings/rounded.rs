@@ -3,6 +3,7 @@ use super::*;
 pub(super) struct Corners {
     tile: screen::Surface,
     side: i32,
+    cached: Option<(i32, u32, u32)>,
 }
 
 fn coverage(x: i32, y: i32, radius: i32) -> u32 {
@@ -29,6 +30,7 @@ impl Corners {
         Ok(Self {
             tile: screen::Surface::new(side, side)?,
             side,
+            cached: None,
         })
     }
 
@@ -92,7 +94,10 @@ impl Corners {
             block(left, top, right, bottom, fill);
             return;
         }
-        self.render(r, fill, edge);
+        if self.cached != Some((r, fill, edge)) {
+            self.render(r, fill, edge);
+            self.cached = Some((r, fill, edge));
+        }
         let mode = BLENDFUNCTION {
             BlendOp: AC_SRC_OVER as _,
             BlendFlags: 0,

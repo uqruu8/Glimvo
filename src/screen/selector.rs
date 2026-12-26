@@ -349,14 +349,6 @@ impl View {
         }
         SetDCBrushColor(dc, theme::BASE);
         FillRect(dc, &card, GetStockObject(DC_BRUSH));
-        SetDCBrushColor(dc, theme::ACCENT);
-        let mut stripe = card;
-        if i18n::rtl() {
-            stripe.left = stripe.right - 3;
-        } else {
-            stripe.right = stripe.left + 3;
-        }
-        FillRect(dc, &stripe, GetStockObject(DC_BRUSH));
         SetBkMode(dc, TRANSPARENT as _);
         let rtl = i18n::rtl() && !numeric;
         let flags = DT_CENTER

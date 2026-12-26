@@ -7,14 +7,36 @@ use windows_sys::Win32::{
 pub const fn rgb(hex: u32) -> u32 {
     ((hex & 255) << 16) | (hex & 0xff00) | (hex >> 16)
 }
-pub const BASE: u32 = rgb(0x151019);
-pub const SURFACE: u32 = rgb(0x2D2035);
-pub const ACCENT: u32 = rgb(0xC69BFF);
-pub const INK: u32 = rgb(0xFFF0DA);
-const PRESSED: u32 = rgb(0x584066);
+pub const BASE: u32 = rgb(0x111113);
+pub const SURFACE: u32 = rgb(0x1E1E23);
+pub const ACCENT: u32 = rgb(0xBDAAFF);
+pub const INK: u32 = rgb(0xF4F4F6);
+const HOVER: u32 = rgb(0x2A2A32);
+const PRESSED: u32 = rgb(0x35353F);
 
 pub unsafe fn titlebar(hwnd: HWND) {
     titlebar_mode(hwnd, true)
+}
+pub unsafe fn round_window(hwnd: HWND, radius: i32) {
+    let round_corners: u32 = 2; // DWMWCP_ROUND
+    if DwmSetWindowAttribute(
+        hwnd,
+        33, // DWMWA_WINDOW_CORNER_PREFERENCE
+        (&raw const round_corners).cast(),
+        size_of::<u32>() as _,
+    ) >= 0
+    {
+        return;
+    }
+    let mut r = RECT::default();
+    if GetClientRect(hwnd, &mut r) != 0 && r.right > 0 && r.bottom > 0 {
+        let dpi = GetDpiForWindow(hwnd).max(96) as i32;
+        let ellipse = (radius * dpi / 96).max(4) * 2;
+        let region = CreateRoundRectRgn(0, 0, r.right + 1, r.bottom + 1, ellipse, ellipse);
+        if !region.is_null() && SetWindowRgn(hwnd, region, 1) == 0 {
+            DeleteObject(region);
+        }
+    }
 }
 pub unsafe fn titlebar_mode(hwnd: HWND, dark: bool) {
     let on = i32::from(dark);
@@ -95,11 +117,11 @@ pub unsafe fn button(item: &DRAWITEMSTRUCT) -> bool {
     let fill = if pressed {
         PRESSED
     } else if primary && hovered {
-        rgb(0xC4B4FF)
+        rgb(0xCEBFFF)
     } else if primary {
         ACCENT
     } else if hovered {
-        rgb(0x39314F)
+        HOVER
     } else {
         SURFACE
     };
@@ -111,12 +133,12 @@ pub unsafe fn button(item: &DRAWITEMSTRUCT) -> bool {
     SetDCPenColor(
         dc,
         if item.itemState & ODS_FOCUS != 0 {
-            INK
+            ACCENT
         } else {
             fill
         },
     );
-    let radius = (rc.bottom - rc.top) / 3;
+    let radius = ((rc.bottom - rc.top) / 2).min(16);
     RoundRect(dc, rc.left, rc.top, rc.right, rc.bottom, radius, radius);
     let font = SendMessageW(item.hwndItem, WM_GETFONT, 0, 0);
     SelectObject(dc, font as _);

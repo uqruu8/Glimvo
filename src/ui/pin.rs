@@ -29,15 +29,16 @@ impl Pin {
         let r = Area {
             x: work.right - w - 28,
             y: work.top + 28,
-            w: w + 4,
-            h: h + 4,
+            w,
+            h,
         };
         let hwnd = window(
             tr!(PinTitle),
-            WS_POPUP | WS_BORDER,
+            WS_POPUP | WS_CLIPCHILDREN,
             WS_EX_TOPMOST | WS_EX_TOOLWINDOW,
             r,
         )?;
+        theme::round_window(hwnd, 10);
         if !cfg!(test) {
             ShowWindow(hwnd, SW_SHOWNOACTIVATE);
         }

@@ -82,6 +82,7 @@ impl App {
         if lang.code == self.c.language {
             return Ok(());
         }
+        let old_language = i18n::index(&self.c.language);
         let mut draft = old.draft();
         draft.language = lang.code.into();
         let mut saved = self.c.clone();
@@ -113,6 +114,7 @@ impl App {
             ed.translate(!self.exporting)?
         }
         if let Some(p) = &self.settings {
+            p.animate_language(old_language);
             p.show();
             let id = if i18n::LANGUAGES.len() <= 4 {
                 settings::LANG + index
@@ -136,7 +138,7 @@ impl App {
             return Ok(());
         };
         match (msg, id, notification) {
-            (WM_CLOSE, _, _) | (WM_COMMAND, ui::CANCEL, 0) | (WM_KEYDOWN, 27, _) => {
+            (WM_CLOSE, _, _) | (WM_COMMAND, ui::CANCEL | ui::CLOSE, 0) | (WM_KEYDOWN, 27, _) => {
                 self.settings = None
             }
             (WM_DPICHANGED, _, _) => {

@@ -136,7 +136,9 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, w: usize, l: isize) -> isiz
         }
         WM_ERASEBKGND if GetWindowLongW(hwnd, GWL_STYLE) as u32 & WS_POPUP != 0 => 1,
         WM_SETCURSOR
-            if GetWindowLongW(hwnd, GWL_STYLE) as u32 & (WS_POPUP | WS_BORDER) == WS_POPUP =>
+            if GetWindowLongW(hwnd, GWL_STYLE) as u32
+                & (WS_POPUP | WS_BORDER | WS_CLIPCHILDREN)
+                == WS_POPUP =>
         {
             SetCursor(LoadCursorW(null_mut(), IDC_CROSS));
             1
