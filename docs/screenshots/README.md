@@ -4,6 +4,6 @@ Capture the Windows app at 100% display scaling. The [preview test](../../i18n/R
 
 | View | English | العربية |
 | --- | --- | --- |
-| Appearance in 1.0.0 | [Dark, violet](settings-en.png) | [فاتح، فيروزي](settings-ar.png) |
+| General settings with the Annotate editor | [Dark, English](settings-en.png) | [فاتح، العربية](settings-ar.png) |
 
-Use the English Appearance preview and the Arabic light theme preview. Check the version in both images before updating the guides.
+Use the English dark preview and the Arabic light preview. Check the version in both images before updating the guides.
