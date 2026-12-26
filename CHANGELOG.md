@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.7.2 - 2026-12-26
+
+- Store `glimvo.ini` in `%APPDATA%\Glimvo\glimvo.ini` instead of the working directory or Desktop, with one-time migration from legacy locations.
+- Use `x64compatible` architecture directives in the Inno Setup 6 installer script.
+
+## 1.7.1 - 2026-12-26
+
+- Make Settings sidebar tab switching instant and clean, fixing the stuck highlight artifact between tabs.
+- Update vector icon assets (`Glimvo.svg` and `mark.svg`) and align tray icon size checks.
+
 ## 1.7.0 - 2026-12-26
 
 - Redesign Settings and the Annotate editor as frameless rounded windows with glassy backdrop gradients, soft layered shadows, clean pill controls, and custom window buttons.
