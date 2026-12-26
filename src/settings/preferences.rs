@@ -177,6 +177,7 @@ impl App {
                 theme::mark(p.item(id), !checked);
             }
             (WM_COMMAND, 26..=29, 0) => {
+                p.slide_option(id);
                 theme::mark(p.item(id), true);
                 theme::mark(p.item(id ^ 1), false);
             }
@@ -196,6 +197,7 @@ impl App {
                     p.switch(Page::General);
                     return Err(e);
                 }
+                ui::set_look(c.appearance);
                 self.busy = hotkey::register(self.hwnd, &c)?;
                 self.c = c;
                 if self.busy == 0 {

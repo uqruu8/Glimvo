@@ -7,6 +7,8 @@ use super::*;
 pub const APPLY: usize = 101;
 pub const CANCEL: usize = 102;
 pub const CLOSE: usize = 103;
+pub const MINIMIZE: usize = 104;
+pub const MAXIMIZE: usize = 105;
 pub const FIRST: usize = 50;
 pub const RESET: usize = 55;
 pub const BROWSE: usize = 32;
@@ -47,6 +49,21 @@ pub fn scaled([x, y, w, h]: [i32; 4], dpi: i32) -> [i32; 4] {
     [px(x), px(y), px(x + w) - px(x), px(y + h) - px(y)]
 }
 
+static LOOK: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+
+pub fn look() -> Appearance {
+    let packed = LOOK.load(std::sync::atomic::Ordering::Relaxed);
+    Appearance {
+        scheme: Appearance::SCHEMES[(packed as usize & 15).min(Appearance::SCHEMES.len() - 1)],
+        accent: Appearance::ACCENTS[((packed >> 4) as usize).min(Appearance::ACCENTS.len() - 1)],
+    }
+}
+
+pub fn set_look(a: Appearance) {
+    let packed = (a.scheme as u8) | ((a.accent as u8) << 4);
+    LOOK.store(packed, std::sync::atomic::Ordering::Relaxed);
+}
+
 pub struct Panel {
     pub hwnd: HWND,
     font: HFONT,
@@ -69,18 +86,15 @@ impl Panel {
         SystemParametersInfoW(SPI_GETWORKAREA, 0, (&raw mut work).cast(), 0);
         let dpi = fit(GetDpiForSystem() as i32, work, editor);
         let style = if editor {
-            WS_OVERLAPPEDWINDOW
+            WS_POPUP | WS_CLIPCHILDREN | WS_MINIMIZEBOX | WS_MAXIMIZEBOX
         } else {
             WS_POPUP | WS_CLIPCHILDREN
         };
-        let mut bounds = RECT {
+        let bounds = RECT {
             right: w * dpi / 96,
             bottom: h * dpi / 96,
             ..Default::default()
         };
-        if editor {
-            AdjustWindowRectExForDpi(&mut bounds, style, 0, 0, dpi as _);
-        }
         let width = (bounds.right - bounds.left).min(work.right - work.left);
         let height = (bounds.bottom - bounds.top).min(work.bottom - work.top);
         let hwnd = window(
@@ -158,7 +172,7 @@ impl Panel {
         let editor = GetWindowLongW(self.hwnd, GWL_STYLE) as u32 & WS_MAXIMIZEBOX != 0;
         let mut client = RECT::default();
         GetClientRect(self.hwnd, &mut client);
-        let mut bounds = RECT {
+        let bounds = RECT {
             right: if editor {
                 (client.right * 96 / self.scale).max(750)
             } else {
@@ -174,15 +188,6 @@ impl Panel {
                 / 96,
             ..Default::default()
         };
-        if editor {
-            AdjustWindowRectExForDpi(
-                &mut bounds,
-                GetWindowLongW(self.hwnd, GWL_STYLE) as _,
-                0,
-                0,
-                GetDpiForWindow(self.hwnd),
-            );
-        }
         let width = (bounds.right - bounds.left).min(w);
         let height = (bounds.bottom - bounds.top).min(h);
         self.rescale(dpi)?;
@@ -231,11 +236,7 @@ impl Panel {
             }
         }
         let [x, y, w, h] = scaled(rect, self.scale);
-        let mut ex = if class == "EDIT" && id == 207 {
-            WS_EX_CLIENTEDGE
-        } else {
-            0
-        };
+        let mut ex = 0;
         if rtl
             && (!matches!(class, "EDIT" | "COMBOBOX") || id == 207)
             && !matches!(id,40..=43|50..=54|80..=83)

@@ -289,6 +289,7 @@ struct App {
 }
 impl App {
     fn new(hwnd: HWND, c: Config, send: Sender<Completion>) -> Self {
+        ui::set_look(c.appearance);
         Self {
             busy: 0,
             last_region: None,

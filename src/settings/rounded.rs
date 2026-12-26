@@ -1,6 +1,6 @@
 use super::*;
 
-pub(super) struct Corners {
+pub(crate) struct Corners {
     tile: screen::Surface,
     side: i32,
     cached: Option<(i32, u32, u32)>,
@@ -25,7 +25,7 @@ fn coverage(x: i32, y: i32, radius: i32) -> u32 {
 }
 
 impl Corners {
-    pub fn new(dpi: i32) -> Result<Self, String> {
+    pub(crate) fn new(dpi: i32) -> Result<Self, String> {
         let side = 48 * dpi / 96;
         Ok(Self {
             tile: screen::Surface::new(side, side)?,
@@ -64,7 +64,7 @@ impl Corners {
         }
     }
 
-    pub unsafe fn draw(&mut self, dc: HDC, area: RECT, radius: i32, fill: u32, edge: u32) {
+    pub(crate) unsafe fn draw(&mut self, dc: HDC, area: RECT, radius: i32, fill: u32, edge: u32) {
         let RECT {
             left,
             top,

@@ -5,6 +5,7 @@ mod buffer;
 mod draw;
 mod layout;
 mod movement;
+mod skin;
 pub(crate) use draw::tool_icon;
 const ARROW: usize = 201;
 const BOX: usize = 202;
@@ -135,6 +136,7 @@ impl Change {
 }
 
 pub struct Editor {
+    skin: Box<skin::Skin>,
     buffer: buffer::Buffer,
     renderer: draw::Renderer,
     stroke: Vec<draw::Point>,
@@ -179,6 +181,9 @@ impl Editor {
             (209, tr!(Pin)),
             (ui::CANCEL, tr!(Discard)),
             (ui::APPLY, tr!(Done)),
+            (ui::MINIMIZE, ""),
+            (ui::MAXIMIZE, ""),
+            (ui::CLOSE, ""),
         ] {
             p.button(title, id, [0; 4])?;
         }
@@ -199,7 +204,11 @@ impl Editor {
         layout::arrange(&p, ARROW);
         p.set(LABEL as _, &self.p.text(LABEL));
         theme::select(p.hwnd, ARROW, false);
-        self.buffer = buffer::Buffer::new(p.hwnd)?;
+        let buffer = buffer::Buffer::new(p.hwnd)?;
+        let skin = skin::Skin::attach(&p)?;
+        skin.ink.set(INKS[self.ink].0);
+        self.skin = skin;
+        self.buffer = buffer;
         self.p = p;
         self.preview = None;
         if show {
@@ -217,8 +226,11 @@ impl Editor {
             return Err(tr!(Canvas).into());
         }
         let p = Self::panel()?;
+        let buffer = buffer::Buffer::new(p.hwnd)?;
+        let skin = skin::Skin::attach(&p)?;
         let mut editor = Self {
-            buffer: buffer::Buffer::new(p.hwnd)?,
+            skin,
+            buffer,
             renderer: draw::Renderer::new()?,
             stroke: vec![],
             p,
@@ -661,6 +673,9 @@ impl Editor {
             GetClientRect(self.p.hwnd, &mut rect);
             let r = layout::canvas(rect, self.p.scale);
             self.zoom_at(step, ((r.left + r.right) / 2, (r.bottom + r.top) / 2));
+        } else if m.message == WM_KEYDOWN && matches!(m.wParam, 9 | 37..=40) {
+            self.skin.focus_ring.set(true);
+            return Ok(false);
         } else {
             return Ok(false);
         }
@@ -676,31 +691,17 @@ impl Editor {
         }
         let dc = self.buffer.begin(rect)?;
         let client = rect;
-        rect = layout::canvas(client, self.p.scale);
-        SetDCBrushColor(dc, theme::BASE);
-        FillRect(
+        self.skin.paint_chrome(
             dc,
-            &RECT {
-                bottom: rect.top,
-                ..client
-            },
-            GetStockObject(DC_BRUSH),
+            client,
+            self.p.scale,
+            self.tool == TEXT,
+            layout::text_field_rect(client, self.p.scale),
         );
-        if rect.left > 0 || rect.right < client.right {
-            let mut side = client;
-            side.top = rect.top;
-            if rect.left > 0 {
-                side.right = rect.left;
-            } else {
-                side.left = rect.right;
-            }
-            FillRect(dc, &side, GetStockObject(DC_BRUSH));
-        }
-        if rect.bottom <= rect.top {
+        rect = layout::canvas(client, self.p.scale);
+        if rect.bottom <= rect.top || rect.right <= rect.left {
             return Ok(());
         }
-        SetDCBrushColor(dc, theme::SURFACE);
-        FillRect(dc, &rect, GetStockObject(DC_BRUSH));
         let saved = SaveDC(dc);
         if saved == 0 {
             return Err(last());
@@ -788,6 +789,7 @@ impl Editor {
         }
     }
     unsafe fn style_labels(&self) {
+        self.skin.ink.set(INKS[self.ink].0);
         self.p
             .set(COLOR, &tr!(LineColor, i18n::text(INKS[self.ink].1)));
         let title = if let Some((slot, values, key)) = self.adjustment() {
@@ -1046,6 +1048,7 @@ impl Editor {
                     theme::select(self.p.hwnd, self.tool, false);
                     self.tool = l as usize;
                     theme::select(self.p.hwnd, self.tool, true);
+                    self.skin.set_tool(self.tool);
                     let label = match self.tool {
                         PIXEL => tr!(PixelHint),
                         CROP => tr!(CropHint),
@@ -1102,6 +1105,25 @@ impl Editor {
                         self.history_buttons();
                     }
                 }
+                ui::MINIMIZE => {
+                    ShowWindow(self.p.hwnd, SW_MINIMIZE);
+                    return Ok(());
+                }
+                ui::MAXIMIZE => {
+                    ShowWindow(
+                        self.p.hwnd,
+                        if IsZoomed(self.p.hwnd) != 0 {
+                            SW_RESTORE
+                        } else {
+                            SW_MAXIMIZE
+                        },
+                    );
+                    return Ok(());
+                }
+                ui::CLOSE => {
+                    PostMessageW(self.p.hwnd, WM_CLOSE, 0, 0);
+                    return Ok(());
+                }
                 _ => return Ok(()),
             },
             WM_CAPTURECHANGED | WM_RBUTTONUP => {
@@ -1152,6 +1174,7 @@ impl Editor {
             }
             WM_SIZE => {
                 self.cancel_drag();
+                let _ = self.skin.rescale(self.p.scale);
                 layout::arrange(&self.p, self.tool);
                 self.preview = None;
             }

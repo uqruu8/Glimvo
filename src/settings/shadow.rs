@@ -1,8 +1,9 @@
 use super::*;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) struct ShadowStyle {
+pub(crate) struct ShadowStyle {
     pub dpi: i32,
+    pub nav_w: i32,
     pub base: u32,
     pub rail: u32,
     pub line: u32,
@@ -18,7 +19,7 @@ struct ShadowKey {
     style: ShadowStyle,
 }
 
-pub(super) struct Shadow {
+pub(crate) struct Shadow {
     hwnd: HWND,
     pad: i32,
     key: Option<ShadowKey>,
@@ -63,7 +64,7 @@ impl Drop for Shadow {
 }
 
 impl Shadow {
-    pub unsafe fn new() -> Result<Self, String> {
+    pub(crate) unsafe fn new() -> Result<Self, String> {
         let hwnd = CreateWindowExW(
             WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
             CLASS,
@@ -88,13 +89,13 @@ impl Shadow {
         })
     }
 
-    pub unsafe fn show(&self, visible: bool) {
+    pub(crate) unsafe fn show(&self, visible: bool) {
         if !self.hwnd.is_null() {
             ShowWindow(self.hwnd, if visible { SW_SHOWNA } else { SW_HIDE });
         }
     }
 
-    pub unsafe fn move_behind(&self, owner: HWND, x: i32, y: i32) {
+    pub(crate) unsafe fn move_behind(&self, owner: HWND, x: i32, y: i32) {
         if !self.hwnd.is_null() {
             SetWindowPos(
                 self.hwnd,
@@ -108,9 +109,10 @@ impl Shadow {
         }
     }
 
-    pub unsafe fn sync(&mut self, owner: HWND, style: ShadowStyle) {
+    pub(crate) unsafe fn sync(&mut self, owner: HWND, style: ShadowStyle) {
         let ShadowStyle {
             dpi,
+            nav_w,
             base,
             rail,
             line,
@@ -143,7 +145,7 @@ impl Shadow {
         let scale = dpi as f32 / 96.0;
         let radius = (12 * dpi / 96).max(4);
         let r = radius as f32;
-        let nav_w = NAV_W * dpi / 96;
+        let nav_w = nav_w * dpi / 96;
         let offset_y = 6.0 * scale;
         let wf = w as f32;
         let hf = h as f32;
@@ -213,12 +215,13 @@ impl Shadow {
                     continue;
                 }
                 if panel_cov > 0.0 {
-                    let is_line = if rtl {
-                        rx == w - nav_w
-                    } else {
-                        rx == nav_w - 1
-                    };
-                    let is_rail = if rtl { rx >= w - nav_w } else { rx < nav_w };
+                    let is_line = nav_w > 0
+                        && if rtl {
+                            rx == w - nav_w
+                        } else {
+                            rx == nav_w - 1
+                        };
+                    let is_rail = nav_w > 0 && if rtl { rx >= w - nav_w } else { rx < nav_w };
                     let (cr, cg, cb) = if is_line {
                         (
                             (line & 255) as u8,

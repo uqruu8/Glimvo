@@ -6,24 +6,24 @@ use windows_sys::Win32::{
 };
 
 #[derive(Clone, Copy)]
-struct Palette {
-    light: bool,
-    base: u32,
-    rail: u32,
-    card: u32,
-    line: u32,
-    field: u32,
-    button: u32,
-    hover: u32,
-    pressed: u32,
-    ink: u32,
-    muted: u32,
-    warning: u32,
-    accent: u32,
-    solid: u32,
-    tint: u32,
-    on_accent: u32,
-    off: u32,
+pub(crate) struct Palette {
+    pub light: bool,
+    pub base: u32,
+    pub rail: u32,
+    pub card: u32,
+    pub line: u32,
+    pub field: u32,
+    pub button: u32,
+    pub hover: u32,
+    pub pressed: u32,
+    pub ink: u32,
+    pub muted: u32,
+    pub warning: u32,
+    pub accent: u32,
+    pub solid: u32,
+    pub tint: u32,
+    pub on_accent: u32,
+    pub off: u32,
 }
 
 fn system_is_light() -> bool {
@@ -42,7 +42,7 @@ fn system_is_light() -> bool {
             && value != 0
     }
 }
-fn blend(a: u32, b: u32, b_percent: u32) -> u32 {
+pub(crate) fn blend(a: u32, b: u32, b_percent: u32) -> u32 {
     let channel = |shift: u32| {
         let x = (a >> shift) & 255;
         let y = (b >> shift) & 255;
@@ -66,7 +66,7 @@ impl Palette {
             (rgb(dark), rgb(dark_ink))
         }
     }
-    fn primary(self, hover: bool, down: bool) -> u32 {
+    pub(crate) fn primary(self, hover: bool, down: bool) -> u32 {
         let towards = if self.on_accent == rgb(0xFFFFFF) {
             0
         } else {
@@ -84,7 +84,7 @@ impl Palette {
             },
         )
     }
-    fn new(look: Appearance) -> Self {
+    pub(crate) fn new(look: Appearance) -> Self {
         let light = match look.scheme {
             Scheme::Dark => false,
             Scheme::Light => true,
@@ -119,7 +119,7 @@ impl Palette {
     }
 }
 
-struct Font(HFONT);
+pub(crate) struct Font(pub HFONT);
 impl Drop for Font {
     fn drop(&mut self) {
         unsafe {
@@ -127,17 +127,17 @@ impl Drop for Font {
         }
     }
 }
-struct Fonts {
-    dpi: i32,
-    heading: Font,
-    brand: Font,
-    regular: Font,
-    medium: Font,
-    small: Font,
-    icon: Font,
+pub(crate) struct Fonts {
+    pub dpi: i32,
+    pub heading: Font,
+    pub brand: Font,
+    pub regular: Font,
+    pub medium: Font,
+    pub small: Font,
+    pub icon: Font,
 }
 impl Fonts {
-    unsafe fn new(dpi: i32) -> Result<Self, String> {
+    pub(crate) unsafe fn new(dpi: i32) -> Result<Self, String> {
         let font = |size: i32, weight, face| {
             let handle = CreateFontW(
                 -size * dpi / 96,
@@ -175,7 +175,7 @@ impl Fonts {
     }
 }
 
-unsafe fn apply_round_region(hwnd: HWND, dpi: i32) {
+pub(crate) unsafe fn apply_round_region(hwnd: HWND, dpi: i32) {
     let mut r = RECT::default();
     if GetClientRect(hwnd, &mut r) == 0 {
         return;
@@ -189,13 +189,14 @@ unsafe fn apply_round_region(hwnd: HWND, dpi: i32) {
 }
 
 const ANIMATE_SLIDE: usize = 12;
-const SLIDE_MS: f32 = 160.0;
+const SLIDE_MS: f32 = 200.0;
 
 #[derive(Clone, Copy)]
 struct SlideAnim {
     from: f32,
     to: f32,
     start: std::time::Instant,
+    settled: bool,
 }
 impl SlideAnim {
     fn done(val: f32) -> Self {
@@ -203,6 +204,7 @@ impl SlideAnim {
             from: val,
             to: val,
             start: std::time::Instant::now(),
+            settled: true,
         }
     }
     fn value(self, now: std::time::Instant) -> (f32, bool) {
@@ -278,6 +280,7 @@ pub(super) struct Skin {
     shadow: RefCell<shadow::Shadow>,
     slides: RefCell<[Option<SlideAnim>; 11]>,
     slide_timer: Cell<bool>,
+    pub focus_ring: Cell<bool>,
     win11: bool,
     rtl: bool,
 }
@@ -303,6 +306,7 @@ impl Skin {
             shadow: RefCell::new(shadow::Shadow::new()?),
             slides: RefCell::default(),
             slide_timer: Cell::new(false),
+            focus_ring: Cell::new(false),
             win11,
             rtl: i18n::rtl(),
         });
@@ -342,7 +346,7 @@ impl Skin {
     unsafe fn ensure_slide_timer(&self) {
         if !self.slide_timer.get()
             && IsWindowVisible(self.owner) != 0
-            && SetTimer(self.owner, ANIMATE_SLIDE, 15, None) != 0
+            && SetTimer(self.owner, ANIMATE_SLIDE, 10, None) != 0
         {
             self.slide_timer.set(true);
         }
@@ -358,6 +362,7 @@ impl Skin {
                     from,
                     to: target,
                     start: now,
+                    settled: (target - from).abs() < f32::EPSILON,
                 });
                 drop(slots);
                 self.ensure_slide_timer();
@@ -377,17 +382,25 @@ impl Skin {
     pub unsafe fn slide_to(&self, slot: usize, from: f32, to: f32) {
         let now = std::time::Instant::now();
         let current = self.slides.borrow()[slot].map_or(from, |a| a.value(now).0);
+        let settled = (to - current).abs() < f32::EPSILON;
         self.slides.borrow_mut()[slot] = Some(SlideAnim {
             from: current,
             to,
             start: now,
+            settled,
         });
-        self.ensure_slide_timer();
+        if !settled {
+            self.ensure_slide_timer();
+        }
+    }
+    pub fn set_slide(&self, slot: usize, value: f32) {
+        self.slides.borrow_mut()[slot] = Some(SlideAnim::done(value));
     }
     unsafe fn sync_shadow(&self) {
         let c = self.colors.get();
         let style = shadow::ShadowStyle {
             dpi: self.fonts.borrow().dpi,
+            nav_w: NAV_W,
             base: c.base,
             rail: c.rail,
             line: c.line,
@@ -469,6 +482,10 @@ unsafe extern "system" fn subclass(
     }
     match msg {
         WM_COMMAND if hwnd == skin.pane.body => SendMessageW(skin.owner, msg, w, l),
+        WM_PARENTNOTIFY if (w & 0xffff) == WM_LBUTTONDOWN as usize => {
+            skin.focus_ring.set(false);
+            DefSubclassProc(hwnd, msg, w, l)
+        }
         WM_TIMER if hwnd == skin.owner && w == ANIMATE_SLIDE => {
             let now = std::time::Instant::now();
             let dpi = skin.fonts.borrow().dpi;
@@ -487,22 +504,46 @@ unsafe extern "system" fn subclass(
                 }
             };
             let mut active = false;
-            for (slot, entry) in skin.slides.borrow().iter().enumerate() {
-                let Some(anim) = entry else { continue };
-                if !anim.value(now).1 {
+            let mut dirty = [false; 11];
+            {
+                let mut slides = skin.slides.borrow_mut();
+                for (slot, entry) in slides.iter_mut().enumerate() {
+                    let Some(anim) = entry else { continue };
+                    if anim.settled {
+                        continue;
+                    }
+                    dirty[slot] = true;
+                    if anim.value(now).1 {
+                        active = true;
+                    } else {
+                        anim.settled = true;
+                    }
+                }
+            }
+            for (slot, changed) in dirty.into_iter().enumerate() {
+                if !changed {
                     continue;
                 }
-                active = true;
                 match slot {
                     0..=5 => {
                         let child = GetDlgItem(skin.pane.body, (20 + slot) as _);
                         if !child.is_null() {
-                            InvalidateRect(child, null_mut(), 0);
+                            RedrawWindow(
+                                child,
+                                null_mut(),
+                                null_mut(),
+                                RDW_INVALIDATE | RDW_UPDATENOW,
+                            );
                         }
                     }
                     6 => {
                         let r = bounds([14, CARD_TOP, NAV_W - 28, Page::ALL.len() as i32 * 44]);
-                        RedrawWindow(skin.owner, &r, null_mut(), RDW_INVALIDATE | RDW_ALLCHILDREN);
+                        RedrawWindow(
+                            skin.owner,
+                            &r,
+                            null_mut(),
+                            RDW_INVALIDATE | RDW_ALLCHILDREN | RDW_UPDATENOW,
+                        );
                     }
                     _ => {
                         let g = group_for(match slot {
@@ -517,7 +558,7 @@ unsafe extern "system" fn subclass(
                             skin.pane.body,
                             &r,
                             null_mut(),
-                            RDW_INVALIDATE | RDW_ALLCHILDREN,
+                            RDW_INVALIDATE | RDW_ALLCHILDREN | RDW_UPDATENOW,
                         );
                     }
                 }
@@ -548,9 +589,9 @@ unsafe extern "system" fn subclass(
                     .borrow()
                     .iter()
                     .flatten()
-                    .any(|a| a.value(now).1)
+                    .any(|a| !a.settled && a.value(now).1)
                     && !skin.slide_timer.get()
-                    && SetTimer(hwnd, ANIMATE_SLIDE, 15, None) != 0
+                    && SetTimer(hwnd, ANIMATE_SLIDE, 10, None) != 0
                 {
                     skin.slide_timer.set(true);
                 }
@@ -638,8 +679,23 @@ unsafe extern "system" fn subclass(
         }
         WM_CTLCOLORSTATIC | WM_CTLCOLOREDIT | WM_CTLCOLORLISTBOX | WM_CTLCOLORBTN => {
             let dc = w as HDC;
+            let child = l as HWND;
             let c = skin.colors.get();
-            if GetDlgCtrlID(l as _) == 56 {
+            if GetDlgCtrlID(child) == 56 {
+                let mut owner_rect = RECT::default();
+                GetClientRect(skin.owner, &mut owner_rect);
+                let mut r = RECT::default();
+                GetClientRect(child, &mut r);
+                let mut pos = r;
+                MapWindowPoints(child, skin.owner, (&raw mut pos).cast(), 2);
+                glassy(
+                    dc,
+                    r,
+                    c.base,
+                    c.light,
+                    -pos.top,
+                    owner_rect.bottom - pos.top,
+                );
                 SetBkMode(dc, TRANSPARENT as _);
                 SetTextColor(dc, c.warning);
                 return GetStockObject(HOLLOW_BRUSH) as _;
@@ -664,6 +720,54 @@ unsafe extern "system" fn subclass(
             DefSubclassProc(hwnd, msg, w, l)
         }
         _ => DefSubclassProc(hwnd, msg, w, l),
+    }
+}
+
+pub(crate) unsafe fn glassy(
+    dc: HDC,
+    rect: RECT,
+    base: u32,
+    light: bool,
+    top_y: i32,
+    bottom_y: i32,
+) {
+    let opposite = if light { rgb(0x000000) } else { rgb(0xFFFFFF) };
+    let sheen = blend(base, opposite, 4);
+    let (top_color, bottom_color) = if light { (base, sheen) } else { (sheen, base) };
+    let span = (bottom_y - top_y).max(1);
+    let at = |y: i32| {
+        let pct = ((y - top_y).clamp(0, span) * 100 / span) as u32;
+        blend(top_color, bottom_color, pct)
+    };
+    let c0 = at(rect.top);
+    let c1 = at(rect.bottom);
+    let vertex = |x: i32, y: i32, color: u32| TRIVERTEX {
+        x,
+        y,
+        Red: ((color & 255) as u16) << 8,
+        Green: (((color >> 8) & 255) as u16) << 8,
+        Blue: (((color >> 16) & 255) as u16) << 8,
+        Alpha: 0,
+    };
+    let mut vertices = [
+        vertex(rect.left, rect.top, c0),
+        vertex(rect.right, rect.bottom, c1),
+    ];
+    let mut mesh = GRADIENT_RECT {
+        UpperLeft: 0,
+        LowerRight: 1,
+    };
+    if GdiGradientFill(
+        dc,
+        vertices.as_mut_ptr(),
+        2,
+        (&raw mut mesh).cast(),
+        1,
+        GRADIENT_FILL_RECT_V,
+    ) == 0
+    {
+        SetDCBrushColor(dc, base);
+        FillRect(dc, &rect, GetStockObject(DC_BRUSH));
     }
 }
 
@@ -697,51 +801,7 @@ impl Canvas<'_> {
         FillRect(self.dc, &rect, GetStockObject(DC_BRUSH));
     }
     unsafe fn glassy(&self, rect: RECT, base: u32, top_y: i32, bottom_y: i32) {
-        let opposite = if self.colors.light {
-            rgb(0x000000)
-        } else {
-            rgb(0xFFFFFF)
-        };
-        let sheen = blend(base, opposite, 4);
-        let (top_color, bottom_color) = if self.colors.light {
-            (base, sheen)
-        } else {
-            (sheen, base)
-        };
-        let span = (bottom_y - top_y).max(1);
-        let at = |y: i32| {
-            let pct = ((y - top_y).clamp(0, span) * 100 / span) as u32;
-            blend(top_color, bottom_color, pct)
-        };
-        let c0 = at(rect.top);
-        let c1 = at(rect.bottom);
-        let vertex = |x: i32, y: i32, color: u32| TRIVERTEX {
-            x,
-            y,
-            Red: ((color & 255) as u16) << 8,
-            Green: (((color >> 8) & 255) as u16) << 8,
-            Blue: (((color >> 16) & 255) as u16) << 8,
-            Alpha: 0,
-        };
-        let mut vertices = [
-            vertex(rect.left, rect.top, c0),
-            vertex(rect.right, rect.bottom, c1),
-        ];
-        let mut mesh = GRADIENT_RECT {
-            UpperLeft: 0,
-            LowerRight: 1,
-        };
-        if GdiGradientFill(
-            self.dc,
-            vertices.as_mut_ptr(),
-            2,
-            (&raw mut mesh).cast(),
-            1,
-            GRADIENT_FILL_RECT_V,
-        ) == 0
-        {
-            self.fill(rect, base);
-        }
+        glassy(self.dc, rect, base, self.colors.light, top_y, bottom_y);
     }
     unsafe fn round(&self, rect: RECT, radius: i32, fill: u32, edge: u32) {
         self.corners
@@ -812,8 +872,13 @@ impl Canvas<'_> {
         );
         self.fill(self.bounds([NAV_W - 1, 0, 1, SETTINGS_H]), c.line);
         if let Some(pos) = skin.slide_active(6) {
-            let y = (CARD_TOP as f32 + pos * 44.0 + 0.5) as i32;
-            self.round(self.bounds([14, y, NAV_W - 28, 38]), 10, c.tint, c.tint);
+            let mut r = self.bounds([14, CARD_TOP, NAV_W - 28, 38]);
+            let step = ui::scaled([0, CARD_TOP + 44, 0, 0], f.dpi)[1]
+                - ui::scaled([0, CARD_TOP, 0, 0], f.dpi)[1];
+            let dy = (pos * step as f32).round() as i32;
+            r.top += dy;
+            r.bottom += dy;
+            self.round(r, 10, c.tint, c.tint);
         }
         self.logo(24, 22);
         let mut version = self.bounds([28, 0, 140, 36]);
@@ -854,9 +919,13 @@ impl Canvas<'_> {
         };
         let c = self.colors;
         let x0 = EDGE - g.count as i32 * g.w - (g.count as i32 - 1) * SEGMENT_GAP;
-        let x = x0 + (pos * (g.w + SEGMENT_GAP) as f32 + 0.5) as i32;
+        let mut r = self.bounds([x0, g.y, g.w, g.h]);
+        let step = self.px(g.w + SEGMENT_GAP);
+        let dx = (pos * step as f32).round() as i32 * if self.rtl { -1 } else { 1 };
+        r.left += dx;
+        r.right += dx;
         let fill = c.primary(false, false);
-        self.round(self.bounds([x, g.y, g.w, g.h]), 8, fill, fill);
+        self.round(r, 8, fill, fill);
     }
     unsafe fn card(&self, hwnd: HWND, owner: HWND, page: Page, skin: &Skin) {
         let c = self.colors;
@@ -988,7 +1057,7 @@ impl Canvas<'_> {
         let c = self.colors;
         let f = self.fonts;
         let id = item.CtlID as usize;
-        let focus = item.itemState & ODS_FOCUS != 0;
+        let focus = (item.itemState & ODS_FOCUS != 0) && skin.focus_ring.get();
         let down = item.itemState & ODS_SELECTED != 0;
         let hover = GetWindowLongPtrW(item.hwndItem, GWLP_USERDATA) & 2 != 0;
         let selected = theme::selected(item.hwndItem);
@@ -1045,23 +1114,36 @@ impl Canvas<'_> {
                 let i = id - NAV;
                 let active = skin.page.get().tab() == id;
                 let pos = skin.slide_value(6, skin.page.get() as usize as f32, false);
-                let dy = (pos - i as f32) * 44.0;
-                let cov = (1.0 - dy.abs() / h as f32).clamp(0.0, 1.0);
+                let moving = (pos - skin.page.get() as usize as f32).abs() > 0.02;
+                let step = ui::scaled([0, CARD_TOP + 44, 0, 0], f.dpi)[1]
+                    - ui::scaled([0, CARD_TOP, 0, 0], f.dpi)[1];
+                let dy = ((pos - i as f32) * step as f32).round() as i32;
+                let cov = (1.0 - (pos - i as f32).abs() * 44.0 / h as f32).clamp(0.0, 1.0);
                 if (hover || down || focus) && cov < 0.99 {
                     let fill = state(bg);
                     self.round(self.rect, 10, fill, border(fill));
                 }
                 if cov > 0.0 {
-                    let fill = if active && hover && !down {
+                    let fill = if !moving && active && hover && !down {
                         blend(c.tint, c.accent, 9)
                     } else {
                         c.tint
                     };
+                    let pill_rect = RECT {
+                        left: self.rect.left,
+                        top: self.rect.top + dy,
+                        right: self.rect.right,
+                        bottom: self.rect.bottom + dy,
+                    };
                     self.round(
-                        self.bounds([0, dy.round() as i32, w, h]),
+                        pill_rect,
                         10,
                         fill,
-                        if active { border(fill) } else { fill },
+                        if active && !moving {
+                            border(fill)
+                        } else {
+                            fill
+                        },
                     );
                 }
                 let pct = (cov * 100.0 + 0.5) as u32;
@@ -1120,14 +1202,26 @@ impl Canvas<'_> {
                 } else {
                     18
                 };
-                let x = x + 12 + (20.0 * p + 0.5) as i32;
+                let cx = self.px(x + 12) + (self.px(20) as f32 * p).round() as i32;
+                let cy = self.px(y + 12);
+                let thumb_r = self.px(size / 2);
+                let thumb_rect = if self.rtl {
+                    RECT {
+                        left: self.rect.right - cx - thumb_r,
+                        top: cy - thumb_r,
+                        right: self.rect.right - cx + thumb_r,
+                        bottom: cy + thumb_r,
+                    }
+                } else {
+                    RECT {
+                        left: cx - thumb_r,
+                        top: cy - thumb_r,
+                        right: cx + thumb_r,
+                        bottom: cy + thumb_r,
+                    }
+                };
                 let thumb = blend(rgb(0xFFFFFF), c.on_accent, pct);
-                self.round(
-                    self.bounds([x - size / 2, y + 12 - size / 2, size, size]),
-                    size / 2,
-                    thumb,
-                    thumb,
-                );
+                self.round(thumb_rect, size / 2, thumb, thumb);
             }
             26..=29 | 70..=72 | 80..=83 => {
                 let g = group_for(id);
@@ -1142,17 +1236,32 @@ impl Canvas<'_> {
                 };
                 let active = idx == target;
                 let pos = skin.slide_value(g.slot, target as f32, true);
-                let dx = (pos - idx as f32) * (g.w + SEGMENT_GAP) as f32;
-                let cov = (1.0 - dx.abs() / g.w as f32).clamp(0.0, 1.0);
+                let moving = (pos - target as f32).abs() > 0.02;
+                let step = self.px(g.w + SEGMENT_GAP);
+                let dx_px = ((pos - idx as f32) * step as f32).round() as i32
+                    * if self.rtl { -1 } else { 1 };
+                let cov = (1.0
+                    - (pos - idx as f32).abs() * (g.w + SEGMENT_GAP) as f32 / g.w as f32)
+                    .clamp(0.0, 1.0);
                 let base_fill = state(c.button);
                 self.round(self.rect, 8, base_fill, border(base_fill));
                 if cov > 0.0 {
-                    let fill = c.primary(hover, down);
+                    let fill = c.primary(!moving && hover && active, !moving && down && active);
+                    let pill_rect = RECT {
+                        left: self.rect.left + dx_px,
+                        top: self.rect.top,
+                        right: self.rect.right + dx_px,
+                        bottom: self.rect.bottom,
+                    };
                     self.round(
-                        self.bounds([dx.round() as i32, 0, g.w, g.h]),
+                        pill_rect,
                         8,
                         fill,
-                        if focus && active { c.ink } else { fill },
+                        if !moving && focus && active {
+                            c.ink
+                        } else {
+                            fill
+                        },
                     );
                 }
                 let text_ink = blend(c.ink, c.on_accent, (cov * 100.0 + 0.5) as u32);
@@ -1324,5 +1433,26 @@ mod tests {
                 assert!(contrast(c.off, c.card) >= 3.);
             }
         }
+    }
+
+    #[test]
+    fn slide_anim_eases_and_settles_at_target() {
+        let start = std::time::Instant::now();
+        let anim = SlideAnim {
+            from: 1.0,
+            to: 4.0,
+            start,
+            settled: false,
+        };
+        assert_eq!(anim.value(start), (1.0, true));
+        let (mid, running) = anim.value(start + std::time::Duration::from_millis(100));
+        assert!(running);
+        assert!(mid > 2.5 && mid < 4.0);
+        assert_eq!(
+            anim.value(start + std::time::Duration::from_millis(250)),
+            (4.0, false)
+        );
+        let done = SlideAnim::done(4.0);
+        assert_eq!(done.value(start), (4.0, false));
     }
 }

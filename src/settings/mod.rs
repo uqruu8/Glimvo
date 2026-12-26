@@ -4,11 +4,11 @@ use ui::{APPLY, BROWSE, CANCEL, CHIPS, CLOSE, FIRST, OPEN, Panel, RESET, SETTING
 
 use windows_sys::Win32::System::SystemServices::{SS_CENTERIMAGE, SS_ENDELLIPSIS, SS_NOPREFIX};
 
-mod paint;
+pub(crate) mod paint;
 mod pane;
 mod preferences;
-mod rounded;
-mod shadow;
+pub(crate) mod rounded;
+pub(crate) mod shadow;
 
 pub const NAV: usize = 60;
 pub const MODE: usize = 70;
@@ -278,6 +278,8 @@ impl Settings {
         if visible && old != page {
             self.skin
                 .slide_to(6, old as usize as f32, page as usize as f32);
+        } else if !visible {
+            self.skin.set_slide(6, page as usize as f32);
         }
         let bottom = self.show_controls(|id| page.shows(id));
         let height = match page {
@@ -299,6 +301,17 @@ impl Settings {
                 .slide_to(10, old_language as f32, self.language as f32);
         }
     }
+    pub unsafe fn slide_option(&self, id: usize) {
+        if IsWindowVisible(self.hwnd) == 0 {
+            return;
+        }
+        let other = id ^ 1;
+        if !theme::selected(self.item(id)) && theme::selected(self.item(other)) {
+            let slot = if id < 28 { 7 } else { 8 };
+            self.skin
+                .slide_to(slot, (other & 1) as f32, (id & 1) as f32);
+        }
+    }
     pub unsafe fn refresh_codecs(&self) {
         if self.page() == Page::Capture {
             self.show_controls(|id| Page::Capture.shows(id));
@@ -306,21 +319,33 @@ impl Settings {
         }
     }
     unsafe fn redraw(&self) {
-        RedrawWindow(
-            self.hwnd,
-            null_mut(),
-            null_mut(),
-            RDW_INVALIDATE | RDW_ALLCHILDREN,
-        );
+        let flags = RDW_INVALIDATE
+            | RDW_ALLCHILDREN
+            | if IsWindowVisible(self.hwnd) != 0 {
+                RDW_UPDATENOW
+            } else {
+                0
+            };
+        RedrawWindow(self.hwnd, null_mut(), null_mut(), flags);
     }
     pub unsafe fn appearance(&self, id: usize) {
         let mut look = self.skin.look.get();
+        let old_scheme = look.scheme as usize;
         match id {
             70..=72 => look.scheme = Appearance::SCHEMES[id - MODE],
             74..=79 => look.accent = Appearance::ACCENTS[id - COLOR],
             RESET_LOOK => look = Appearance::default(),
             _ => return,
         }
+        let new_scheme = look.scheme as usize;
+        if old_scheme != new_scheme {
+            if IsWindowVisible(self.hwnd) != 0 {
+                self.skin.slide_to(9, old_scheme as f32, new_scheme as f32);
+            } else {
+                self.skin.set_slide(9, new_scheme as f32);
+            }
+        }
+        ui::set_look(look);
         self.skin.change(self.hwnd, look);
         self.redraw();
     }
@@ -357,9 +382,13 @@ impl Settings {
             return self.skin.pane.page(key == 34);
         }
         let ctrl_tab = key == 9 && GetKeyState(VK_CONTROL as _) < 0;
-        if message.hwnd == self.hwnd && key == 9 && !ctrl_tab {
-            SetFocus(GetDlgItem(self.hwnd, self.page().tab() as _));
-            return true;
+        if key == 9 && !ctrl_tab {
+            self.skin.focus_ring.set(true);
+            if message.hwnd == self.hwnd {
+                SetFocus(GetDlgItem(self.hwnd, self.page().tab() as _));
+                return true;
+            }
+            return false;
         }
         if key == 13 && id != 31 {
             let command = if matches!(id, 11 | 12) || message.hwnd == self.hwnd {
@@ -390,6 +419,7 @@ impl Settings {
             (key == 37) != i18n::rtl()
         };
         let target = start + (index - start + if back { count - 1 } else { 1 }) % count;
+        self.skin.focus_ring.set(true);
         SetFocus(self.item(target));
         self.reveal_focus();
         PostMessageW(self.hwnd, WM_COMMAND, target, 0);
