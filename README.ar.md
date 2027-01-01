@@ -17,6 +17,9 @@
 <a href="LICENSE">
   <img src="https://img.shields.io/github/license/uqruu8/Glimvo?style=flat-square" alt="الترخيص" />
 </a>
+<a href="https://github.com/microsoft/winget-pkgs/pull/518418">
+  <img src="https://img.shields.io/badge/winget-uqruu8.Glimvo-8955bd?style=flat-square" alt="winget" />
+</a>
 
 </div>
 
@@ -48,6 +51,10 @@
 | **الاستخدام المتكرر** | **صفر مقابض متسربة** | يعيد موارد GDI/USER إلى خط الأساس بعد أكثر من 12 دورة فتح وإغلاق |
 
 ## تنزيل Glimvo 1.7.2
+
+```powershell
+winget install uqruu8.Glimvo
+```
 
 **[المثبّت (Installer)](https://github.com/uqruu8/Glimvo/releases/download/v1.7.2/Glimvo-1.7.2-setup-x64.exe)** *(موصى به)* · **[النسخة المحمولة (Portable)](https://github.com/uqruu8/Glimvo/releases/download/v1.7.2/Glimvo-1.7.2-portable-x64.exe)** · [بصمات SHA-256](https://github.com/uqruu8/Glimvo/releases/download/v1.7.2/SHA256SUMS.txt)
 

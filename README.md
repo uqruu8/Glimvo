@@ -17,6 +17,9 @@
 <a href="LICENSE">
   <img src="https://img.shields.io/github/license/uqruu8/Glimvo?style=flat-square" alt="License" />
 </a>
+<a href="https://github.com/microsoft/winget-pkgs/pull/518418">
+  <img src="https://img.shields.io/badge/winget-uqruu8.Glimvo-8955bd?style=flat-square" alt="winget" />
+</a>
 
 </div>
 
@@ -46,6 +49,10 @@ File size is the published v1.7.2 portable executable (`700,416` bytes). The oth
 | **Repeated open/close** | **0 leaked handles** | GDI/USER resources return cleanly to baseline after 12+ cycles |
 
 ## Download Glimvo 1.7.2
+
+```powershell
+winget install uqruu8.Glimvo
+```
 
 **[Installer (EXE)](https://github.com/uqruu8/Glimvo/releases/download/v1.7.2/Glimvo-1.7.2-setup-x64.exe)** *(recommended)* · **[Portable EXE](https://github.com/uqruu8/Glimvo/releases/download/v1.7.2/Glimvo-1.7.2-portable-x64.exe)** · [SHA-256](https://github.com/uqruu8/Glimvo/releases/download/v1.7.2/SHA256SUMS.txt)
 
